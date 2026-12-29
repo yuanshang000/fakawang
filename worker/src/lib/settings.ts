@@ -11,13 +11,14 @@ export const CAPTCHA_SCENES = ['login', 'register_send_code', 'reset_send_code',
 
 export function defaultCaptchaConfig(): Record<string, any> {
   return {
-    provider: 'none',
+    // 默认启用 Turnstile；未配置 Site Key / Secret Key 时（见 isTurnstileConfigured）前端隐藏、后端跳过校验，避免未配置密钥时锁死登录/下单。
+    provider: 'turnstile',
     scenes: {
-      login: false,
+      login: true,
       register_send_code: false,
       reset_send_code: false,
-      guest_create_order: false,
-      guest_order_lookup: false,
+      guest_create_order: true,
+      guest_order_lookup: true,
       gift_card_redeem: false,
     },
     turnstile: {
@@ -40,17 +41,29 @@ export async function getCaptchaConfig(env: Env): Promise<Record<string, any>> {
     provider,
     scenes: { ...defaults.scenes, ...(stored.scenes && typeof stored.scenes === 'object' ? stored.scenes : {}) },
     turnstile: { ...defaults.turnstile, ...(stored.turnstile && typeof stored.turnstile === 'object' ? stored.turnstile : {}) },
+    env_configured: {
+      site_key: Boolean(String(env.TURNSTILE_SITE_KEY || '').trim()),
+      secret_key: Boolean(String(env.TURNSTILE_SECRET_KEY || '').trim()),
+    },
   }
 }
 
+/** 是否已具备可用的 Turnstile 配置：provider 为 turnstile，且站内或环境变量提供了 Site Key 与 Secret Key。 */
+export function isTurnstileConfigured(captcha: Record<string, any> | null | undefined, env?: Env | null): boolean {
+  if (!captcha || String(captcha.provider || 'none').toLowerCase() !== 'turnstile') return false
+  const siteKey = String(captcha?.turnstile?.site_key || env?.TURNSTILE_SITE_KEY || '').trim()
+  const secretKey = String(captcha?.turnstile?.secret_key || env?.TURNSTILE_SECRET_KEY || '').trim()
+  return Boolean(siteKey && secretKey)
+}
+
 /** 前台可见的验证码配置：不含 secret_key / verify_url。 */
-export function publicCaptchaConfig(captcha: Record<string, any>): Record<string, any> {
+export function publicCaptchaConfig(captcha: Record<string, any>, env?: Env | null): Record<string, any> {
   const turnstile = captcha.turnstile || {}
   return {
-    provider: captcha.provider || 'none',
+    provider: isTurnstileConfigured(captcha, env) ? 'turnstile' : 'none',
     scenes: captcha.scenes || {},
     turnstile: {
-      site_key: String(turnstile.site_key || ''),
+      site_key: String(turnstile.site_key || env?.TURNSTILE_SITE_KEY || '').trim(),
       script_url: String(turnstile.script_url || ''),
     },
   }
@@ -215,7 +228,7 @@ export async function buildPublicConfig(env: Env, requestUrl: string): Promise<R
   const config = await getSiteConfig(env)
   const channels = (await listActiveChannels(env)).map(serializePublicChannel)
   const defaultChannelId = Number((await getSetting<number>(env, DEFAULT_PAYMENT_CHANNEL_KEY)) || 0) || 0
-  const captcha = publicCaptchaConfig(await getCaptchaConfig(env))
+  const captcha = publicCaptchaConfig(await getCaptchaConfig(env), env)
   let host = 'localhost'
   let siteUrl = String(config.brand?.site_url || '').trim().replace(/\/+$/, '')
   try {

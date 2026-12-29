@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { type Env, apiError, b64urlDecode, clientIp, localeOf, translate } from './core'
 import { hashGuestPassword, hashPassword, sha256Hex, verifyPassword } from './crypto'
-import { getCaptchaConfig } from './settings'
+import { getCaptchaConfig, isTurnstileConfigured } from './settings'
 
 // ---------- rate limit (D1 fixed window) ----------
 
@@ -264,6 +264,8 @@ export async function requireTurnstile(c: Context, body: any, scene: string): Pr
   const env = c.env as Env
   const captcha = await getCaptchaConfig(env)
   if (!turnstileSceneEnabled(captcha, scene)) return
+  // 未配置 Site Key / Secret Key 时跳过校验，避免默认开启场景但缺密钥导致下单/查单/登录全部失败。
+  if (!isTurnstileConfigured(captcha, env)) return
   const payload = body?.captcha_payload
   const raw = typeof payload?.turnstile_token === 'string'
     ? payload.turnstile_token

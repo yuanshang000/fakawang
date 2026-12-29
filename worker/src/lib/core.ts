@@ -9,6 +9,7 @@ export interface Env {
   SESSION_SECRET?: string
   SITE_URL?: string
   ORDER_EXPIRE_MINUTES?: string
+  TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET_KEY?: string
 }
 

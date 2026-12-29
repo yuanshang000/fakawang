@@ -71,7 +71,8 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
    | `ADMIN_USERNAME` | 必填 | 后台管理员用户名 |
    | `ADMIN_PASSWORD` | 必填 | 后台管理员密码 |
    | `SESSION_SECRET` | 必填 | 会话/取单密码哈希密钥，建议 32 位以上随机串（可用 `openssl rand -hex 32` 生成） |
-   | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；不填则后续在后台「站点设置 → 人机验证」中填写 |
+   | `TURNSTILE_SITE_KEY` | 可选 | Turnstile Site Key（公开值，可放 Secret 或 Variable）；与 Secret Key 都配置后默认自动开启游客下单/游客查单/后台登录人机验证 |
+   | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；也可后续在后台「站点设置 → 人机验证」中填写 |
 
    如果需要工作流自动注册 workers.dev 子域名，再切换到 **Variables** 标签页添加一个 Repository variable（不是 Secret）：
 
@@ -94,7 +95,7 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 5. 对远程 D1 执行 `wrangler d1 migrations apply`（每次运行会自动应用尚未执行的迁移）。
 6. 检查 workers.dev 子域名：已注册则跳过；未注册且配置了 `WORKERS_SUBDOMAIN` 时通过 Cloudflare API 自动注册；都没有则以明确错误提示停止。
 7. 执行 `wrangler deploy` 部署 Worker。
-8. 把 GitHub Secrets 中的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（以及可选的 `TURNSTILE_SECRET_KEY`）同步为 Worker 运行时 Secret。
+8. 把 GitHub Secrets 中的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（以及可选的 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`）同步为 Worker 运行时 Secret。人机验证默认已开启游客下单、游客查单、后台登录三个场景，Site Key 和 Secret Key 都配置好（通过 GitHub Secrets 或后台设置）后立即生效；缺少任一密钥时会自动按关闭处理，避免未配置密钥导致无法登录/下单。
 
 #### 三、之后的日常部署
 

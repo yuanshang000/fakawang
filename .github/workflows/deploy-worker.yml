@@ -223,12 +223,16 @@ jobs:
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY || vars.TURNSTILE_SITE_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
         run: |
           set -euo pipefail
           printf '%s' "$ADMIN_USERNAME" | pnpm exec wrangler secret put ADMIN_USERNAME
           printf '%s' "$ADMIN_PASSWORD" | pnpm exec wrangler secret put ADMIN_PASSWORD
           printf '%s' "$SESSION_SECRET" | pnpm exec wrangler secret put SESSION_SECRET
+          if [ -n "${TURNSTILE_SITE_KEY:-}" ]; then
+            printf '%s' "$TURNSTILE_SITE_KEY" | pnpm exec wrangler secret put TURNSTILE_SITE_KEY
+          fi
           if [ -n "${TURNSTILE_SECRET_KEY:-}" ]; then
             printf '%s' "$TURNSTILE_SECRET_KEY" | pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
           fi

@@ -290,7 +290,7 @@ function sanitizeCaptchaUrl(raw: unknown): string {
   throw apiError(400, 'error.settings_invalid')
 }
 
-function sanitizeCaptchaConfig(input: any, current: Record<string, any>): Record<string, any> {
+function sanitizeCaptchaConfig(input: any, current: Record<string, any>, env?: Env): Record<string, any> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw apiError(400, 'error.settings_invalid')
   const provider = asString(input.provider).toLowerCase() === 'turnstile' ? 'turnstile' : 'none'
   const curTurnstile = current.turnstile || {}
@@ -306,8 +306,10 @@ function sanitizeCaptchaConfig(input: any, current: Record<string, any>): Record
   if (siteKey.length > 300 || secretKey.length > 300) throw apiError(400, 'error.settings_invalid')
   const scriptUrl = sanitizeCaptchaUrl(inTurnstile.script_url === undefined ? curTurnstile.script_url : inTurnstile.script_url)
   const verifyUrl = sanitizeCaptchaUrl(inTurnstile.verify_url === undefined ? curTurnstile.verify_url : inTurnstile.verify_url)
-  if (provider === 'turnstile' && Object.values(scenes).some(Boolean) && (!siteKey || !secretKey)) {
-    // 已开启 Turnstile 但没有填 Site Key / Secret Key 会让对应操作全部失败，直接拒绝保存。
+  const hasSiteKey = Boolean(siteKey || String(env?.TURNSTILE_SITE_KEY || '').trim())
+  const hasSecretKey = Boolean(secretKey || String(env?.TURNSTILE_SECRET_KEY || '').trim())
+  if (provider === 'turnstile' && Object.values(scenes).some(Boolean) && (!hasSiteKey || !hasSecretKey)) {
+    // 已开启 Turnstile 但没有 Site Key / Secret Key（站内和环境变量都没有）会让对应操作全部失败，直接拒绝保存。
     throw apiError(400, 'error.settings_invalid')
   }
   return {
@@ -331,7 +333,7 @@ secured.put('/settings', async (c) => {
   }
   if (body.captcha !== undefined) {
     const current = await getCaptchaConfig(c.env)
-    await setSetting(c.env, CAPTCHA_CONFIG_KEY, sanitizeCaptchaConfig(body.captcha, current))
+    await setSetting(c.env, CAPTCHA_CONFIG_KEY, sanitizeCaptchaConfig(body.captcha, current, c.env))
   }
   await writeAudit(c.env, c, 'settings.update', 'site_config', '')
   const siteConfig = await getSiteConfig(c.env)

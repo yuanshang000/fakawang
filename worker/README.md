@@ -46,11 +46,12 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
    | `ADMIN_USERNAME` | 必填 | 后台管理员用户名 |
    | `ADMIN_PASSWORD` | 必填 | 后台管理员密码 |
    | `SESSION_SECRET` | 必填 | 会话/取单密码哈希密钥，建议 32+ 位随机串（`openssl rand -hex 32`） |
-   | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；不填则后续在后台填写 |
+   | `TURNSTILE_SITE_KEY` | 可选 | Turnstile Site Key（公开值，可放 Secret 或 Variable） |
+   | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；也可后续在后台填写 |
 
 4. **触发部署**：推送到 `main` 分支（`worker/**` 或 workflow 文件有改动时自动触发），或到 GitHub **Actions → Deploy Worker → Run workflow** 手动触发；首次部署可勾选 `seed_demo_data` 导入示例数据（只勾一次）。
 
-工作流会自动完成：校验所需 Secrets → 检查/创建 D1 数据库 `ysyx-shop` 与 R2 存储桶 `ysyx-media` → 在 CI 工作区内把真实 `database_id`、桶名写入 `wrangler.jsonc`（不提交回仓库）并移除开发默认管理员/会话密钥 → 安装依赖、typecheck、运行测试 → 应用远程 D1 迁移 → `wrangler deploy` → 把 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（及可选 `TURNSTILE_SECRET_KEY`）写入 Worker Secrets。任一前置检查或测试失败都会停止，不会部署。
+工作流会自动完成：校验所需 Secrets → 检查/创建 D1 数据库 `ysyx-shop` 与 R2 存储桶 `ysyx-media` → 在 CI 工作区内把真实 `database_id`、桶名写入 `wrangler.jsonc`（不提交回仓库）并移除开发默认管理员/会话密钥 → 安装依赖、typecheck、运行测试 → 应用远程 D1 迁移 → `wrangler deploy` → 把 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（及可选 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`）写入 Worker Secrets。人机验证默认已开启游客下单、游客查单、后台登录三个场景，Site Key 与 Secret Key 都配置好（GitHub Secrets 或后台设置）后自动生效；缺少任一密钥时自动按关闭处理，避免锁死登录/下单。任一前置检查或测试失败都会停止，不会部署。
 
 之后修改代码直接推送即可；修改管理员密码/会话密钥只需更新 GitHub 对应 Secret 后手动 Run workflow 一次；`migrations/` 有新增时工作流会自动应用。若使用非默认资源名/分支，请同步修改 workflow 中的 `DB_NAME`、`BUCKET_NAME` 与 `wrangler.jsonc`，以及 `on.push.branches`。
 
@@ -69,7 +70,8 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
    pnpm exec wrangler secret put ADMIN_USERNAME
    pnpm exec wrangler secret put ADMIN_PASSWORD   # 首次登录时用于自举管理员
    pnpm exec wrangler secret put SESSION_SECRET   # 游客取单密码哈希 / 会话密钥，建议 32+ 位随机串
-   pnpm exec wrangler secret put TURNSTILE_SECRET_KEY  # 可选：Turnstile Secret Key（不设则在后台上填）
+   pnpm exec wrangler secret put TURNSTILE_SITE_KEY    # 可选：Turnstile Site Key（也可在后台上填）
+   pnpm exec wrangler secret put TURNSTILE_SECRET_KEY  # 可选：Turnstile Secret Key（也可在后台上填）
    ```
 
    `wrangler.jsonc` 里的 `vars` 只是本地开发默认值；`secrets` 会覆盖同名 `vars`。
@@ -118,12 +120,12 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 
 后台「站点设置 → 人机验证（Cloudflare Turnstile）」可配置：
 
-- 验证方式选 `Cloudflare Turnstile`，按需勾选场景「游客下单时校验」「游客查单时校验」「后台登录时校验」，填 Cloudflare 控制台给的 Site Key 与 Secret Key。
-- `secret_key`（或环境变量 `TURNSTILE_SECRET_KEY`）只留在服务端，`/api/v1/public/config` 不会返回它；开启任意场景但没填 Key 时后台会拒绝保存，避免对应操作全部失败。
+- 默认配置：验证方式 `Cloudflare Turnstile`，默认勾选「游客下单时校验」「游客查单时校验」「后台登录时校验」。Site Key 与 Secret Key 可通过 GitHub Secrets 的 `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`（Site Key 放 Variable 也可以）提供，也可在后台设置页填写；两者都可用后验证自动生效。缺少任一密钥时会自动按关闭处理（前台不显示组件、后端不校验），避免未配置密钥时锁死登录/下单。若后台以前保存过关闭状态，需要在后台重新选择开启并保存。
+- `secret_key`（或环境变量 / GitHub Secret `TURNSTILE_SECRET_KEY`）只留在服务端，`/api/v1/public/config` 不会返回它；如果已通过环境变量配置 Secret Key，后台设置页会提示可留空、无需重复填写。`site_key` 也可通过环境变量 `TURNSTILE_SITE_KEY` 提供。开启任意场景但站内和环境变量都没有 Site Key / Secret Key 时后台会拒绝保存，避免对应操作全部失败。
 - 校验逻辑：`POST /api/v1/guest/orders`、`POST /api/v1/guest/orders/create-and-pay`（场景 `guest_create_order`）、`GET /api/v1/guest/orders`（场景 `guest_order_lookup`，从查询参数 `captcha_token` 取 token）与 `POST /api/v1/admin/login`（场景 `login`，从 `captcha_payload.turnstile_token` 或 `turnstile_token` 取 token）在限流之后调用 `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`（`secret` + `response` + `remoteip`），`success !== true` 返回 400 `error.captcha_failed`。未开启对应场景时完全不校验，行为和以前一致；查单页与后台登录页每次提交/查询后会重置验证组件并重新获取 token（后台登录页每次加载都会读取最新验证码配置）。
 - **中国大陆网络**：Turnstile 的浏览器脚本 `api.js` 由 Cloudflare 提供，大陆网络是否可达取决于当地线路（本项目未做实测）。前台配置里的 `script_url` 留空使用官方 `https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit`；如果加载失败，前端会自动再尝试官方地址一次。若官方地址在你的用户那边不可用，可把 `api.js` 反代到你自己的域名后把地址填进「前端脚本地址」，前台会优先加载它。服务端 `verify_url` 由 Worker 在 Cloudflare 网络内发起请求，通常保持留空即可。
 - 自测清单：① 打开卖家后台保存配置；② 匿名打开 `/checkout`，确认出现 Turnstile 组件并能拿到 token；③ 不带 `captcha_payload` 直接 `curl -X POST /api/v1/guest/orders`、不带 `captcha_token` 直接 `curl /api/v1/guest/orders`、不带 `captcha_payload` 直接 `curl -X POST /api/v1/admin/login` 应返回 400「人机验证未通过」；④ 挡住请求后到 Cloudflare 后台观察 Workers 请求数是否回落。
-- **本地测试**：`seed.sql` 默认把验证方式设为 `none`，所以本地默认看不到验证码。本地联调时在后台「站点设置 → 人机验证」选择 `Cloudflare Turnstile`、勾选「游客下单时校验」「游客查单时校验」「后台登录时校验」，填入 Cloudflare 官方测试密钥即可：Site Key `1x00000000000000000000AA`、Secret Key `1x0000000000000000000000000000000AA`（该测试密钥对任意 token 都返回通过，仅用于本地验证组件与链路，线上必须换成自己的真实密钥）。保存后打开商品 → 立即购买进入 `/checkout`，在「购买方式」下方「验证码」一栏即可看到 Turnstile 组件；打开 `/guest/orders`，在查询按钮下方同样会出现「验证码」组件；退出后台后打开 `/admin/` 登录页，同样会在登录按钮上方看到「人机验证」组件（测试密钥组件会显示“仅用于测试，始终通过”）。注意前台 `localStorage` 的站点配置缓存 5 分钟，本地切换后清掉 `dj-site-config-v2` 或等缓存过期再刷新。
+- **本地测试**：`seed.sql` 不写入验证码配置，默认就是开启状态（三个场景已勾选），但缺少密钥时按关闭处理，所以本地默认看不到验证码。本地联调时在后台「站点设置 → 人机验证」保留默认勾选，填入 Cloudflare 官方测试密钥即可：Site Key `1x00000000000000000000AA`、Secret Key `1x0000000000000000000000000000000AA`（该测试密钥对任意 token 都返回通过，仅用于本地验证组件与链路，线上必须换成自己的真实密钥）。保存后打开商品 → 立即购买进入 `/checkout`，在「购买方式」下方「验证码」一栏即可看到 Turnstile 组件；打开 `/guest/orders`，在查询按钮下方同样会出现「验证码」组件；退出后台后打开 `/admin/` 登录页，同样会在登录按钮上方看到「人机验证」组件（测试密钥组件会显示“仅用于测试，始终通过”）。注意前台 `localStorage` 的站点配置缓存 5 分钟，本地切换后清掉 `dj-site-config-v2` 或等缓存过期再刷新。
 
 **减少请求的做法**
 

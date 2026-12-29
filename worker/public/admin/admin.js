@@ -308,6 +308,8 @@
     'settings.turnstileSecretKey': ['Turnstile Secret Key', 'Turnstile Secret Key', 'Turnstile Secret Key'],
     'settings.turnstileScriptUrl': ['前端脚本地址（留空用官方）', '前端腳本網址（留空用官方）', 'Widget Script URL (empty = official)'],
     'settings.turnstileVerifyUrl': ['服务端校验地址（留空用官方）', '伺服器端校驗網址（留空用官方）', 'Server Verify URL (empty = official)'],
+    'settings.turnstileSiteKeyEnvHint': ['已通过 GitHub Secret / 环境变量 TURNSTILE_SITE_KEY 配置，可留空', '已透過 GitHub Secret / 環境變數 TURNSTILE_SITE_KEY 設定，可留空', 'Configured via GitHub Secret / env TURNSTILE_SITE_KEY; leave blank to keep it'],
+    'settings.turnstileSecretKeyEnvHint': ['已通过 GitHub Secret / 环境变量 TURNSTILE_SECRET_KEY 配置，可留空', '已透過 GitHub Secret / 環境變數 TURNSTILE_SECRET_KEY 設定，可留空', 'Configured via GitHub Secret / env TURNSTILE_SECRET_KEY; leave blank to keep it'],
     'settings.captchaHint': ['中国大陆网络若加载不了 Cloudflare 官方脚本，可把 api.js 反代到自己可访问的域名后填入脚本地址；服务端校验由 Worker 发起，通常无需修改。修改后前台最长约 1 分钟生效。', '中國大陸網路若載入不了 Cloudflare 官方腳本，可把 api.js 反向代理到自己可存取的網域後填入腳本網址；伺服器端校驗由 Worker 發起，通常無需修改。修改後前台最長約 1 分鐘生效。', 'If the official Cloudflare script is unreachable in mainland China, reverse-proxy api.js on a domain you control and put that URL in the script field. Server verification is made by the Worker and usually needs no change. Changes reach the storefront within about a minute.'],
     'security.changePassword': ['修改密码', '修改密碼', 'Change Password'],
     'security.current': ['当前密码', '目前密碼', 'Current Password'],
@@ -1600,7 +1602,7 @@
     const [settings, channels] = await Promise.all([api('/settings').then((r) => r.data), loadChannels(true)]);
     const cfg = settings.site_config || {};
     const brand = cfg.brand || {}; const contact = cfg.contact || {}; const seo = cfg.seo || {}; const legal = cfg.legal || {}; const ann = cfg.announcement || {};
-    const captcha = settings.captcha || {}; const capTurnstile = captcha.turnstile || {}; const capScenes = captcha.scenes || {};
+    const captcha = settings.captcha || {}; const capTurnstile = captcha.turnstile || {}; const capScenes = captcha.scenes || {}; const capEnv = captcha.env_configured || {};
     const channelOpts = [{ value: '0', label: t('settings.defaultChannelNone') }].concat((channels || []).map((c) => ({ value: String(c.id), label: c.name + (c.is_active ? '' : ' (' + t('common.disabled') + ')') })));
     view.innerHTML = `<form id="settings-form">
       <div class="card"><h2>${esc(t('settings.store'))}</h2>
@@ -1650,8 +1652,8 @@
           ${field(t('settings.captchaScenes'), `<div style="display:flex;flex-direction:column;gap:8px">${checkbox('captcha.scenes.guest_create_order', Boolean(capScenes.guest_create_order), t('settings.captchaSceneGuestOrder'))}${checkbox('captcha.scenes.guest_order_lookup', Boolean(capScenes.guest_order_lookup), t('settings.captchaSceneGuestOrderLookup'))}${checkbox('captcha.scenes.login', Boolean(capScenes.login), t('settings.captchaSceneLogin'))}</div>`)}
         </div>
         <div class="grid cols-2">
-          ${field(t('settings.turnstileSiteKey'), input('captcha.turnstile.site_key', capTurnstile.site_key || ''))}
-          ${field(t('settings.turnstileSecretKey'), `<input type="password" name="captcha.turnstile.secret_key" value="${esc(capTurnstile.secret_key || '')}" autocomplete="off">`)}
+          ${field(t('settings.turnstileSiteKey'), input('captcha.turnstile.site_key', capTurnstile.site_key || ''), capEnv.site_key ? t('settings.turnstileSiteKeyEnvHint') : '')}
+          ${field(t('settings.turnstileSecretKey'), `<input type="password" name="captcha.turnstile.secret_key" value="${esc(capTurnstile.secret_key || '')}" autocomplete="off">`, capEnv.secret_key ? t('settings.turnstileSecretKeyEnvHint') : '')}
         </div>
         <div class="grid cols-2">
           ${field(t('settings.turnstileScriptUrl'), input('captcha.turnstile.script_url', capTurnstile.script_url || ''))}

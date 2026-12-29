@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TURNSTILE_VERIFY_URL, turnstileSceneEnabled, verifyTurnstileToken } from '../src/lib/auth'
-import { defaultCaptchaConfig, publicCaptchaConfig } from '../src/lib/settings'
+import { defaultCaptchaConfig, isTurnstileConfigured, publicCaptchaConfig } from '../src/lib/settings'
 import type { Env } from '../src/lib/core'
 
 const env = {} as Env
@@ -10,6 +10,20 @@ afterEach(() => {
 })
 
 describe('turnstile config', () => {
+  it('enables the guest and admin-login scenes by default, but stays inactive until keys are configured', () => {
+    const defaults = defaultCaptchaConfig()
+    expect(defaults.provider).toBe('turnstile')
+    expect(defaults.scenes.login).toBe(true)
+    expect(defaults.scenes.guest_create_order).toBe(true)
+    expect(defaults.scenes.guest_order_lookup).toBe(true)
+    expect(isTurnstileConfigured(defaults, {} as Env)).toBe(false)
+    expect(publicCaptchaConfig(defaults, {} as Env).provider).toBe('none')
+    expect(isTurnstileConfigured(defaults, { TURNSTILE_SITE_KEY: 'site-env', TURNSTILE_SECRET_KEY: 'secret-env' } as Env)).toBe(true)
+    expect(publicCaptchaConfig(defaults, { TURNSTILE_SITE_KEY: 'site-env' } as Env).provider).toBe('none')
+    expect(publicCaptchaConfig(defaults, { TURNSTILE_SITE_KEY: 'site-env', TURNSTILE_SECRET_KEY: 'secret-env' } as Env).provider).toBe('turnstile')
+    expect(publicCaptchaConfig(defaults, { TURNSTILE_SITE_KEY: 'site-env', TURNSTILE_SECRET_KEY: 'secret-env' } as Env).turnstile.site_key).toBe('site-env')
+  })
+
   it('only enables a scene when provider is turnstile and that scene is on', () => {
     const captcha = { ...defaultCaptchaConfig(), provider: 'turnstile', scenes: { guest_create_order: true } }
     expect(turnstileSceneEnabled(captcha, 'guest_create_order')).toBe(true)
