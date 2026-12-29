@@ -160,6 +160,18 @@ function isUniqueError(err: unknown): boolean {
   return /UNIQUE constraint failed/i.test(String((err as any)?.message || err || ''))
 }
 
+/**
+ * 分类 / 商品 / 公告使用软删除，已删除记录仍占用 slug 的 UNIQUE 索引。
+ * 新建或修改 slug 前，把已删除记录中的同名 slug 改为内部占位值，释放该 slug 给新记录使用。
+ */
+async function releaseDeletedSlug(db: D1Database, table: 'categories' | 'products' | 'posts', slug: string) {
+  const placeholder = `__deleted_${Date.now().toString(36)}_${randomHex(4)}_`
+  await db
+    .prepare(`UPDATE ${table} SET slug = ? || id WHERE slug = ? AND deleted_at IS NOT NULL`)
+    .bind(placeholder, slug)
+    .run()
+}
+
 // ---------- auth ----------
 
 adminRoutes.post('/login', async (c) => {
@@ -373,8 +385,9 @@ secured.post('/categories', async (c) => {
   if (!localizedHasText(name)) throw apiError(400, 'error.name_required')
   const slug = normalizeSlug(body.slug) || slugify(name['en-US'] || name['zh-CN'] || '')
   if (!slug) throw apiError(400, 'error.slug_required')
-  const dup = await c.env.DB.prepare('SELECT id FROM categories WHERE slug = ?').bind(slug).first()
+  const dup = await c.env.DB.prepare('SELECT id FROM categories WHERE slug = ? AND deleted_at IS NULL').bind(slug).first()
   if (dup) throw apiError(400, 'error.slug_exists')
+  await releaseDeletedSlug(c.env.DB, 'categories', slug)
   const now = nowIso()
   const res = await c.env.DB.prepare(
     `INSERT INTO categories (parent_id, slug, name_json, icon, sort_order, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -396,8 +409,9 @@ secured.put('/categories/:id', async (c) => {
   const slug = body.slug !== undefined ? normalizeSlug(body.slug) : row.slug
   if (!slug) throw apiError(400, 'error.slug_required')
   if (slug !== row.slug) {
-    const dup = await c.env.DB.prepare('SELECT id FROM categories WHERE slug = ? AND id <> ?').bind(slug, id).first()
+    const dup = await c.env.DB.prepare('SELECT id FROM categories WHERE slug = ? AND id <> ? AND deleted_at IS NULL').bind(slug, id).first()
     if (dup) throw apiError(400, 'error.slug_exists')
+    await releaseDeletedSlug(c.env.DB, 'categories', slug)
   }
   let parentId = body.parent_id !== undefined ? asInt(body.parent_id, 0) : row.parent_id
   if (parentId === id) parentId = 0
@@ -559,8 +573,9 @@ secured.get('/products/:id', async (c) => {
 secured.post('/products', async (c) => {
   const body = await readJson(c)
   const data = normalizeProductBody(body, true)
-  const dup = await c.env.DB.prepare('SELECT id FROM products WHERE slug = ?').bind(data.slug).first()
+  const dup = await c.env.DB.prepare('SELECT id FROM products WHERE slug = ? AND deleted_at IS NULL').bind(data.slug).first()
   if (dup) throw apiError(400, 'error.slug_exists')
+  await releaseDeletedSlug(c.env.DB, 'products', data.slug)
   const now = nowIso()
   const db = c.env.DB
   const skus = data.skus.length > 0 ? data.skus : normalizeSkusInput([{ sku_code: 'default', price_amount: body.price_amount, manual_stock_total: body.manual_stock_total }], 0, 0)
@@ -645,8 +660,9 @@ secured.put('/products/:id', async (c) => {
   })), ...body }, false)
   if (!data.slug) throw apiError(400, 'error.slug_required')
   if (data.slug !== existing.slug) {
-    const dup = await db.prepare('SELECT id FROM products WHERE slug = ? AND id <> ?').bind(data.slug, id).first()
+    const dup = await db.prepare('SELECT id FROM products WHERE slug = ? AND id <> ? AND deleted_at IS NULL').bind(data.slug, id).first()
     if (dup) throw apiError(400, 'error.slug_exists')
+    await releaseDeletedSlug(db, 'products', data.slug)
   }
   const now = nowIso()
   const existingSkusRes = await db.prepare('SELECT id FROM product_skus WHERE product_id = ? AND deleted_at IS NULL').bind(id).all()
@@ -1255,8 +1271,9 @@ secured.post('/posts', async (c) => {
   if (!localizedHasText(title)) throw apiError(400, 'error.name_required')
   const type = 'notice'
   const slug = normalizeSlug(body.slug) || slugify(title['en-US'] || title['zh-CN'] || '') || `notice-${Date.now()}`
-  const dup = await c.env.DB.prepare('SELECT id FROM posts WHERE slug = ?').bind(slug).first()
+  const dup = await c.env.DB.prepare('SELECT id FROM posts WHERE slug = ? AND deleted_at IS NULL').bind(slug).first()
   if (dup) throw apiError(400, 'error.slug_exists')
+  await releaseDeletedSlug(c.env.DB, 'posts', slug)
   const now = nowIso()
   const published = asBoolInt(body.is_published, 1)
   const res = await c.env.DB.prepare(
@@ -1292,8 +1309,9 @@ secured.put('/posts/:id', async (c) => {
   const slug = body.slug !== undefined ? normalizeSlug(body.slug) : row.slug
   if (!slug) throw apiError(400, 'error.slug_required')
   if (slug !== row.slug) {
-    const dup = await c.env.DB.prepare('SELECT id FROM posts WHERE slug = ? AND id <> ?').bind(slug, id).first()
+    const dup = await c.env.DB.prepare('SELECT id FROM posts WHERE slug = ? AND id <> ? AND deleted_at IS NULL').bind(slug, id).first()
     if (dup) throw apiError(400, 'error.slug_exists')
+    await releaseDeletedSlug(c.env.DB, 'posts', slug)
   }
   const published = body.is_published !== undefined ? asBoolInt(body.is_published, 1) : Number(row.is_published)
   await c.env.DB.prepare(
