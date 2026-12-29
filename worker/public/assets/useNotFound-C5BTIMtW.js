@@ -1,0 +1,1 @@
+import{i as e,u as n}from"./index-aXwLxiTC.js";import{f as s}from"./vendor-vue-i18n-DBK92QQ2.js";function m(){const t=e(),r=n();return{brandSiteName:s(()=>{const o=String(r.config?.brand?.site_name||"").trim();return o!==""?o:"ysyx店铺"}),goBack:()=>{if(window.history.length>1){t.back();return}t.push("/")}}}export{m as u};

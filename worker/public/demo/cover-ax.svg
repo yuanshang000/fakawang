@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b21b6"/><stop offset=".55" stop-color="#7c3aed"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+    <radialGradient id="h" cx=".85" cy=".12" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".32"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+  </defs>
+  <rect width="600" height="800" fill="url(#g)"/>
+  <rect width="600" height="800" fill="url(#h)"/>
+  <circle cx="60" cy="740" r="240" fill="#1e1b4b" opacity=".22"/>
+  <rect x="140" y="210" width="320" height="380" rx="44" fill="url(#t)" stroke="#fff" stroke-opacity=".45" stroke-width="3"/>
+  <text x="300" y="428" text-anchor="middle" font-family="'Segoe UI', Inter, Arial, sans-serif" font-size="132" font-weight="800" fill="#fff" letter-spacing="-3">AX</text>
+  <text x="300" y="494" text-anchor="middle" font-family="'Segoe UI', Inter, Arial, sans-serif" font-size="30" font-weight="600" fill="#fff" opacity=".94">Arena X</text>
+  <text x="300" y="538" text-anchor="middle" font-family="'Segoe UI', Inter, Arial, sans-serif" font-size="22" font-weight="500" fill="#fff" opacity=".72">Season Pass</text>
+</svg>

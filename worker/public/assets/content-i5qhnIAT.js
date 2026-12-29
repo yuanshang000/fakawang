@@ -1,0 +1,1 @@
+import{p as s}from"./purify.es-CUWOqmlu.js";import{g as a}from"./index-aXwLxiTC.js";function n(r){if(!r)return"";const t=r.replace(/src=["'](\/uploads\/.*?)["']/g,(o,e)=>`src="${a(e)}"`);return s.sanitize(t,{ADD_ATTR:["target"]})}export{n as p};
