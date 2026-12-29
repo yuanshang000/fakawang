@@ -62,12 +62,28 @@ export interface ChannelRow {
   sort_order: number
 }
 
-export function serializePaymentResult(row: PaymentRow, channelName = ''): Record<string, any> {
+export function manualPaymentContent(configJson: string | null | undefined): { instruction: string; qrImage: string } {
+  const cfg = jsonParse<Record<string, any>>(configJson || '', {})
+  const rawInstruction = cfg?.remark ?? cfg?.instruction ?? ''
+  const instruction = String(rawInstruction || '').trim().slice(0, 2000)
+  const rawQr = String(cfg?.qr_image ?? cfg?.qr_code_image ?? '').trim()
+  // 仅接受站内 /uploads 相对路径或 http(s) 绝对地址，避免把异常协议渲染到 <img>。
+  const qrImage = rawQr.length <= 2048 && /^(https?:\/\/|\/(?!\/))/i.test(rawQr) ? rawQr : ''
+  return { instruction, qrImage }
+}
+
+export function serializePaymentResult(
+  row: PaymentRow,
+  channelName = '',
+  channel?: Pick<ChannelRow, 'config_json'> | null,
+): Record<string, any> {
   // PerPay 会在原价上加几分钱区分订单，收银台要求支付的正是 payable_amount_cents。
   // 展示时必须用它，否则用户在本站看到的金额与扫码页面对不上。
-  const perpayPayload = String(row.provider_type || '') === 'perpay' ? jsonParse<Record<string, any>>(row.provider_payload_json, {}) : {}
+  const providerType = String(row.provider_type || '').toLowerCase()
+  const perpayPayload = providerType === 'perpay' ? jsonParse<Record<string, any>>(row.provider_payload_json, {}) : {}
   const storedPayable = Number(perpayPayload?.payable_amount_cents)
   const payableCents = Number.isSafeInteger(storedPayable) && storedPayable > 0 ? storedPayable : row.amount
+  const manual = providerType === 'manual' ? manualPaymentContent(channel?.config_json) : null
   return {
     payment_id: row.id,
     id: row.id,
@@ -93,6 +109,7 @@ export function serializePaymentResult(row: PaymentRow, channelName = ''): Recor
     token_id: row.token_id || '',
     expires_at: row.expires_at || null,
     created_at: row.created_at,
+    ...(manual ? { manual_instruction: manual.instruction, manual_qr_image: manual.qrImage } : {}),
   }
 }
 

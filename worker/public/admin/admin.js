@@ -220,7 +220,7 @@
     'channel.configHintEpusdt': ['必填：gateway_url、pid、secret_key；可选：currency（cny）、token、network、notify_url、return_url。', '必填：gateway_url、pid、secret_key；選填：currency（cny）、token、network、notify_url、return_url。', 'Required: gateway_url, pid, secret_key. Optional: currency (cny), token, network, notify_url, return_url.'],
     'channel.configHintPaypal': ['必填：client_id、client_secret；可选：base_url、target_currency、exchange_rate、return_url、cancel_url、brand_name、locale。', '必填：client_id、client_secret；選填：base_url、target_currency、exchange_rate、return_url、cancel_url、brand_name、locale。', 'Required: client_id, client_secret. Optional: base_url, target_currency, exchange_rate, return_url, cancel_url, brand_name, locale.'],
     'channel.configHintPerpay': ['必填：gateway_url（PerPay 地址，本机 http://127.0.0.1:6190，公网须 HTTPS）、client_id（业务网站的客户端 ID）、api_secret（业务网站的 API 签名密钥）；可选：subject（商品名，默认「订单 单号」）。本渠道由工作端主动查单确认，无需在 PerPay 配置回调域名。', '必填：gateway_url（PerPay 位址，本機 http://127.0.0.1:6190，公網須 HTTPS）、client_id（業務網站的用戶端 ID）、api_secret（業務網站的 API 簽章金鑰）；選填：subject（商品名，預設「訂單 單號」）。本管道由工作端主動查單確認，無需在 PerPay 設定回呼網域。', 'Required: gateway_url (PerPay URL; http://127.0.0.1:6190 locally, HTTPS in production), client_id (business site client ID), api_secret (business site API signing secret). Optional: subject (product name, defaults to "订单 <order_no>"). Confirmation is polled by the worker, so no PerPay callback domain is needed.'],
-    'channel.configHintManual': ['可选：remark（说明文字，仅后台展示）。', '選填：remark（說明文字，僅後台顯示）。', 'Optional: remark (shown in admin only).'],
+    'channel.configHintManual': ['人工收款配置（JSON）：remark 为买家在支付页看到的收款说明（如转账账号、收款人、联系方式、备注订单号等）；qr_image 为可选收款码图片地址（/uploads/... 或 https://...）。买家转账后由管理员在订单详情点「标记已付款」。', '人工收款設定（JSON）：remark 為買家在支付頁看到的收款說明（如轉帳帳號、收款人、聯絡方式、備註訂單號等）；qr_image 為選填收款碼圖片網址（/uploads/... 或 https://...）。買家轉帳後由管理員在訂單詳情點「標記已付款」。', 'Manual payment config (JSON): remark is the payment instruction shown to buyers (transfer account, payee, contact info, note the order number, etc.); qr_image is an optional payment QR image URL (/uploads/... or https://...). After the buyer transfers, mark the order as paid in admin order details.'],
     'channel.new': ['新建支付渠道', '新增支付管道', 'New Payment Channel'],
     'channel.edit': ['编辑支付渠道', '編輯支付管道', 'Edit Payment Channel'],
     'channel.typeHint': ['epay 常用 alipay / wxpay / qqpay；epusdt 填 usdt；paypal 填 paypal；perpay 填 alipay；manual 填 manual。', 'epay 常用 alipay / wxpay / qqpay；epusdt 填 usdt；paypal 填 paypal；perpay 填 alipay；manual 填 manual。', 'epay: alipay / wxpay / qqpay; epusdt: usdt; paypal: paypal; perpay: alipay; manual: manual.'],
@@ -1327,7 +1327,7 @@
     perpay: 'channel.configHintPerpay',
   };
   const PROVIDER_CONFIG_TEMPLATES = {
-    manual: { remark: '' },
+    manual: { remark: '', qr_image: '' },
     epay: { gateway_url: 'https://pay.example.com', merchant_id: '', merchant_key: '', sign_type: 'MD5' },
     epusdt: { gateway_url: 'https://pay.example.com', pid: '', secret_key: '', currency: 'cny', token: '', network: '' },
     paypal: { client_id: '', client_secret: '', base_url: 'https://api-m.paypal.com', target_currency: '', exchange_rate: '' },
@@ -1355,7 +1355,7 @@
     </div>`;
     const openForm = (ch) => {
       const isNew = !ch;
-      ch = ch || { name: '', icon: '', provider_type: 'manual', channel_type: 'manual', interaction_mode: 'redirect', fee_rate: '0', fixed_fee: '0.00', min_amount: '0.00', max_amount: '0.00', hide_amount_out_range: false, config: { remark: '' }, is_active: true, sort_order: 0 };
+      ch = ch || { name: '', icon: '', provider_type: 'manual', channel_type: 'manual', interaction_mode: 'redirect', fee_rate: '0', fixed_fee: '0.00', min_amount: '0.00', max_amount: '0.00', hide_amount_out_range: false, config: { remark: '', qr_image: '' }, is_active: true, sort_order: 0 };
       const providers = ['manual', 'epay', 'epusdt', 'paypal', 'perpay'].map((p) => ({ value: p, label: p }));
       const modes = ['redirect', 'qr', 'page', 'wap'].map((m) => ({ value: m, label: m }));
       const m = openModal(ch.id ? t('channel.edit') : t('channel.new'), `<form id="ch-form">

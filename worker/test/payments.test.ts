@@ -19,6 +19,7 @@ import {
   handleEpayNotify,
   handleEpusdtNotify,
   perpaySignHeaders,
+  serializePaymentResult,
   syncPerpayPayment,
   validatePerpaySnapshot,
 } from '../src/lib/payments'
@@ -373,6 +374,78 @@ describe('epusdt notify', () => {
     tampered.amount = 0.01
     expect((await handleEpusdtNotify(env, tampered)).ok).toBe(false)
     expect(db.payments[0].status).toBe('pending')
+  })
+})
+
+// ------------------------------------------------------------------ manual payment display
+describe('manual payment result', () => {
+  function manualRow(overrides: Record<string, any> = {}) {
+    return {
+      id: 7,
+      payment_no: 'PAY20260101000000000007',
+      order_id: 70,
+      order_no: 'DJ20260101000000000007',
+      channel_id: 1,
+      provider_type: 'manual',
+      channel_type: 'manual',
+      interaction_mode: 'redirect',
+      amount: 990,
+      fee_amount: 0,
+      currency: 'CNY',
+      status: 'pending',
+      provider_ref: '',
+      gateway_order_no: '',
+      provider_payload_json: '{}',
+      pay_url: '',
+      qr_code: '',
+      wallet_address: '',
+      chain_amount: '',
+      chain: '',
+      token_id: '',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      paid_at: null,
+      expires_at: null,
+      callback_at: null,
+      ...overrides,
+    }
+  }
+
+  it('exposes the configured manual instruction and QR image to buyers', () => {
+    const out = serializePaymentResult(manualRow(), '人工收款', {
+      config_json: JSON.stringify({ remark: ' 请转账到支付宝 test@example.com，备注订单号  ', qr_image: '/uploads/media/pay.png' }),
+    })
+    expect(out.manual_instruction).toBe('请转账到支付宝 test@example.com，备注订单号')
+    expect(out.manual_qr_image).toBe('/uploads/media/pay.png')
+  })
+
+  it('accepts HTTPS QR images and drops unsafe or empty values', () => {
+    const https = serializePaymentResult(manualRow(), '人工收款', {
+      config_json: JSON.stringify({ remark: '联系微信 shop', qr_image: 'https://cdn.example.com/pay.png' }),
+    })
+    expect(https.manual_qr_image).toBe('https://cdn.example.com/pay.png')
+
+    const unsafe = serializePaymentResult(manualRow(), '人工收款', {
+      config_json: JSON.stringify({ qr_image: 'javascript:alert(1)' }),
+    })
+    expect(unsafe.manual_qr_image).toBe('')
+
+    const protocolRelative = serializePaymentResult(manualRow(), '人工收款', {
+      config_json: JSON.stringify({ qr_image: '//evil.example/pay.png' }),
+    })
+    expect(protocolRelative.manual_qr_image).toBe('')
+
+    const missing = serializePaymentResult(manualRow(), '人工收款', null)
+    expect(missing.manual_instruction).toBe('')
+    expect(missing.manual_qr_image).toBe('')
+  })
+
+  it('does not attach manual display fields to online providers', () => {
+    const out = serializePaymentResult(manualRow({ provider_type: 'perpay' }), 'PerPay', {
+      config_json: JSON.stringify({ remark: 'secret', qr_image: '/uploads/pay.png' }),
+    })
+    expect(out).not.toHaveProperty('manual_instruction')
+    expect(out).not.toHaveProperty('manual_qr_image')
   })
 })
 

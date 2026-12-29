@@ -100,6 +100,14 @@ PerPay 渠道同步规则：`PERPAY_GATEWAY_URL`、`PERPAY_CLIENT_ID`、`PERPAY_
 
 后台「支付渠道」支持 `manual`（人工收款）、`epay`（易支付 v1，MD5 签名）、`epusdt`（GMPay）、`paypal`（REST v2 Orders）、`perpay`（[PerPay](https://github.com/PerPay) 自部署支付宝个人收款，原生 API + 主动查单）；`okpay` 仅保留 provider 选项，创建支付会返回失败。各渠道配置字段见后台渠道表单中的提示。
 
+`manual` 渠道可配置买家在支付页看到的收款说明：
+
+```json
+{ "remark": "请转账到支付宝 xxx，备注订单号；联系微信 xxx", "qr_image": "/uploads/media/pay.png" }
+```
+
+`remark` 会显示在支付页；`qr_image` 可选，支持站内 `/uploads/...` 路径或 `https://` 图片地址。买家转账后，管理员在后台订单详情点「标记已付款」完成确认并发货。
+
 `perpay` 渠道配置：
 
 ```json

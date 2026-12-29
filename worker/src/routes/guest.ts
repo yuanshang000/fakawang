@@ -63,7 +63,7 @@ guestRoutes.post('/orders/create-and-pay', async (c) => {
     const allowed = await computeAllowedChannels(c.env, items)
     if (allowed.length > 0 && !allowed.includes(channelId)) throw apiError(404, 'error.payment_channel_not_found')
     const payment = await createPaymentForOrder(c.env, c, order, channel, 'guest')
-    return ok(c, { ...detail, payment: serializePaymentResult(payment, channel.name) })
+    return ok(c, { ...detail, payment: serializePaymentResult(payment, channel.name, channel) })
   }
   return ok(c, detail)
 })
@@ -140,7 +140,7 @@ guestRoutes.post('/payments', async (c) => {
   const allowed = await computeAllowedChannels(c.env, items)
   if (allowed.length > 0 && !allowed.includes(channelId)) throw apiError(404, 'error.payment_channel_not_found')
   const payment = await createPaymentForOrder(c.env, c, order, channel, 'guest')
-  return ok(c, serializePaymentResult(payment, channel.name))
+  return ok(c, serializePaymentResult(payment, channel.name, channel))
 })
 
 guestRoutes.get('/payments/latest', async (c) => {
@@ -152,7 +152,7 @@ guestRoutes.get('/payments/latest', async (c) => {
   const payment = await getLatestPendingPayment(c.env, order.id)
   if (!payment) throw apiError(404, 'error.payment_not_found')
   const channel = await findChannel(c.env, payment.channel_id)
-  return ok(c, serializePaymentResult(payment, channel?.name || ''))
+  return ok(c, serializePaymentResult(payment, channel?.name || '', channel))
 })
 
 guestRoutes.post('/payments/:id/capture', async (c) => {
@@ -173,7 +173,7 @@ guestRoutes.post('/payments/:id/capture', async (c) => {
   }
   const fresh = await c.env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(paymentId).first<PaymentRow>()
   const channel = await findChannel(c.env, payment.channel_id)
-  return ok(c, serializePaymentResult(fresh || payment, channel?.name || ''))
+  return ok(c, serializePaymentResult(fresh || payment, channel?.name || '', channel))
 })
 
 export function guestAuthError(c: { get: (k: string) => any }, locale: Locale): string {
