@@ -73,15 +73,19 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
    | `SESSION_SECRET` | 必填 | 会话/取单密码哈希密钥，建议 32 位以上随机串（可用 `openssl rand -hex 32` 生成） |
    | `TURNSTILE_SITE_KEY` | 可选 | Turnstile Site Key（公开值，可放 Secret 或 Variable）；与 Secret Key 都配置后默认自动开启游客下单/游客查单/后台登录人机验证 |
    | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；也可后续在后台「站点设置 → 人机验证」中填写 |
+   | `PERPAY_GATEWAY_URL` | 可选 | 自部署 PerPay 服务的公网 HTTPS 根地址（例如 `https://pay.example.com`，不带路径；可放 Secret 或 Variable） |
+   | `PERPAY_CLIENT_ID` | 可选 | PerPay 后台创建的 API 客户端 ID（可放 Secret 或 Variable） |
+   | `PERPAY_API_SECRET` | 可选 | PerPay API 客户端密钥（43 位 base64url 字符串，放 Secret）；三项都配置后工作流会自动在 D1 创建/更新并启用 PerPay 支付渠道 |
 
    如果需要工作流自动注册 workers.dev 子域名，再切换到 **Variables** 标签页添加一个 Repository variable（不是 Secret）：
 
    | Variable 名称 | 值 |
    | --- | --- |
    | `WORKERS_SUBDOMAIN` | 期望的 workers.dev 子域名前缀，例如 `ysyx-shop`（小写字母、数字、连字符） |
+   | `PERPAY_SUBJECT` | 可选，PerPay 支付主题（最多 200 字符；不填使用 PerPay 默认值） |
 
 4. **触发部署**：
-   - 把代码推送到 GitHub 的 `main` 分支（`worker/**` 或 workflow 文件有改动时自动触发）；
+   - 把代码推送到 GitHub 的 `main` 或 `master` 分支（`worker/**` 或 workflow 文件有改动时自动触发）；
    - 或打开 GitHub **Actions → Deploy Worker → Run workflow** 手动触发；首次部署想导入示例商品/公告数据，可勾选 `seed_demo_data`（只勾一次，重复导入可能产生重复数据）。
 
 5. **查看结果**：在 **Actions → Deploy Worker** 查看运行日志，成功后到 Cloudflare **Workers & Pages → ysyx-shop** 查看访问地址；后台为 `https://<你的 Worker 域名>/admin/`，用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 登录。
@@ -93,17 +97,19 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 3. 在 CI 工作区内把真实的 D1 `database_id`、R2 桶名写入 `wrangler.jsonc`，并移除配置里的开发默认管理员/会话密钥（不会提交回仓库，仓库里的占位值保持不变）。
 4. 执行 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run test`。
 5. 对远程 D1 执行 `wrangler d1 migrations apply`（每次运行会自动应用尚未执行的迁移）。
-6. 检查 workers.dev 子域名：已注册则跳过；未注册且配置了 `WORKERS_SUBDOMAIN` 时通过 Cloudflare API 自动注册；都没有则以明确错误提示停止。
-7. 执行 `wrangler deploy` 部署 Worker。
-8. 把 GitHub Secrets 中的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（以及可选的 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`）同步为 Worker 运行时 Secret。人机验证默认已开启游客下单、游客查单、后台登录三个场景，Site Key 和 Secret Key 都配置好（通过 GitHub Secrets 或后台设置）后立即生效；缺少任一密钥时会自动按关闭处理，避免未配置密钥导致无法登录/下单。
+6. 同步 PerPay 支付渠道：配置了 `PERPAY_GATEWAY_URL`、`PERPAY_CLIENT_ID`、`PERPAY_API_SECRET` 时，自动在 D1 中创建/更新 PerPay 渠道（`支付宝（PerPay 经营码）`，`provider_type=perpay`）并启用；三项都没配置时只保留一个未启用的渠道占位，可在后台手动配置。只配置其中一部分或格式错误会以明确错误提示停止，避免把不可用的渠道启用起来。
+7. 检查 workers.dev 子域名：已注册则跳过；未注册且配置了 `WORKERS_SUBDOMAIN` 时通过 Cloudflare API 自动注册；都没有则以明确错误提示停止。
+8. 执行 `wrangler deploy` 部署 Worker。
+9. 把 GitHub Secrets 中的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（以及可选的 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`）同步为 Worker 运行时 Secret。人机验证默认已开启游客下单、游客查单、后台登录三个场景，Site Key 和 Secret Key 都配置好（通过 GitHub Secrets 或后台设置）后立即生效；缺少任一密钥时会自动按关闭处理，避免未配置密钥导致无法登录/下单。
 
 #### 三、之后的日常部署
 
-- 修改 `worker/` 下的代码后推送到 `main` 即可自动部署，或手动 Run workflow。
+- 修改 `worker/` 下的代码后推送到 `main` 或 `master` 即可自动部署，或手动 Run workflow。
 - 修改管理员密码/会话密钥：更新 GitHub 里的对应 Secret，再手动 Run workflow 一次即可同步到 Worker。
 - `worker/migrations/` 新增迁移文件后直接推送即可，工作流会自动应用；其他配置（支付渠道、商品、横幅、Turnstile）仍在网站后台修改，不需要重新部署。
+- 部署好 PerPay 服务后：在 PerPay 后台创建业务网站 API 客户端，拿到 `client_id` 和 `api_secret`，把 PerPay 的公网 HTTPS 地址、`client_id`、`api_secret` 分别填入 `PERPAY_GATEWAY_URL`、`PERPAY_CLIENT_ID`、`PERPAY_API_SECRET`，再手动 Run workflow 一次即可自动启用 PerPay 渠道；之后到后台「系统设置 → 默认支付渠道」选择「支付宝（PerPay 经营码）」即可默认走 PerPay（不选则默认人工收款，顾客仍可自行切换渠道）。PerPay 服务必须能被 Cloudflare Worker 通过公网 HTTPS 访问，`127.0.0.1` 只适用于本地调试。
 - 如果资源名不是默认的 `ysyx-shop` / `ysyx-media`，同时修改 `.github/workflows/deploy-worker.yml` 里的 `DB_NAME`、`BUCKET_NAME` 和 `worker/wrangler.jsonc` 中的名称。
-- 如果你的 GitHub 默认分支不是 `main`，修改 workflow 中的 `on.push.branches`。
+- 如果你的 GitHub 默认分支不是 `main` 或 `master`，修改 workflow 中的 `on.push.branches`。
 
 ### 方式二：本地手动部署
 

@@ -345,6 +345,7 @@
     token: localStorage.getItem('dj_admin_token') || '',
     user: null,
     channels: null,
+    apiCache: new Map(),
   };
 
   // ------------------------------------------------------------------ utils
@@ -397,8 +398,21 @@
   function statusOfPayment(p) { return p.status || 'pending'; }
 
   // ------------------------------------------------------------------ api
+  function cloneData(v) {
+    try { return typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)); }
+    catch (e) { return v; }
+  }
+
+  // 读取请求做 15 秒内存缓存，切换到已访问过的页面时无需再次等待网络往返；任何写操作后立即清空。
   async function api(path, opts) {
     opts = opts || {};
+    const method = (opts.method || 'GET').toUpperCase();
+    const isGet = method === 'GET';
+    const cacheKey = path;
+    if (isGet && !opts.noCache) {
+      const hit = state.apiCache.get(cacheKey);
+      if (hit && hit.expires > Date.now()) return cloneData(hit.value);
+    }
     const headers = {};
     if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
     let body;
@@ -406,18 +420,23 @@
     else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
     let res;
     try {
-      res = await fetch('/api/v1/admin' + path, { method: opts.method || 'GET', headers, body });
+      res = await fetch('/api/v1/admin' + path, { method, headers, body });
     } catch (e) {
       throw new Error(t('common.error') + ': network');
     }
     let json = null;
     try { json = await res.json(); } catch (e) { /* ignore */ }
     if (res.status === 401) {
-      state.user = null; state.token = ''; localStorage.removeItem('dj_admin_token');
+      state.user = null; state.token = ''; state.apiCache.clear(); localStorage.removeItem('dj_admin_token');
       throw Object.assign(new Error((json && json.msg) || t('common.error')), { unauthorized: true });
     }
     if (!res.ok || !json || json.status_code !== 0) {
       throw new Error((json && json.msg) || ('HTTP ' + res.status));
+    }
+    if (!isGet) {
+      state.apiCache.clear();
+    } else if (!opts.noCache) {
+      state.apiCache.set(cacheKey, { value: cloneData(json), expires: Date.now() + 15000 });
     }
     return json;
   }
@@ -663,6 +682,7 @@
   }
 
   // ------------------------------------------------------------------ router
+  let routeSeq = 0;
   async function route() {
     if (!state.user) {
       if (!state.token) { renderLogin(); return; }
@@ -678,28 +698,35 @@
     const raw = location.hash.replace(/^#/, '') || '/dashboard';
     const parts = raw.split('?')[0].split('/').filter(Boolean);
     const view = $('#view');
-    view.innerHTML = `<div class="empty">${esc(t('common.loading'))}</div>`;
+    const seq = ++routeSeq;
+    view.innerHTML = `<div class="empty"><span class="spinner"></span>${esc(t('common.loading'))}</div>`;
+    // 每次路由写入独立的容器，只有最后一次导航的结果才替换到页面，避免快速切换时旧请求覆盖新页面。
+    const pageRoot = document.createElement('div');
     try {
       const page = parts[0] || 'dashboard';
-      if (page === 'dashboard') { setActiveNav('dashboard'); await pageDashboard(view); }
-      else if (page === 'orders' && parts[1]) { setActiveNav('orders'); await pageOrderDetail(view, Number(parts[1])); }
-      else if (page === 'orders') { setActiveNav('orders'); await pageOrders(view); }
-      else if (page === 'products' && parts[1] === 'new') { setActiveNav('products'); await pageProductForm(view, 0); }
-      else if (page === 'products' && parts[1]) { setActiveNav('products'); await pageProductForm(view, Number(parts[1])); }
-      else if (page === 'products') { setActiveNav('products'); await pageProducts(view); }
-      else if (page === 'categories') { setActiveNav('categories'); await pageCategories(view); }
-      else if (page === 'cards') { setActiveNav('cards'); await pageCards(view); }
-      else if (page === 'channels') { setActiveNav('channels'); await pageChannels(view); }
-      else if (page === 'posts' && parts[1] === 'new') { setActiveNav('posts'); await pagePostForm(view, 0); }
-      else if (page === 'posts' && parts[1]) { setActiveNav('posts'); await pagePostForm(view, Number(parts[1])); }
-      else if (page === 'posts') { setActiveNav('posts'); await pagePosts(view); }
-      else if (page === 'banners') { setActiveNav('banners'); await pageBanners(view); }
-      else if (page === 'media') { setActiveNav('media'); await pageMedia(view); }
-      else if (page === 'settings') { setActiveNav('settings'); await pageSettings(view); }
-      else if (page === 'security') { setActiveNav('security'); await pageSecurity(view); }
-      else if (page === 'audit') { setActiveNav('audit'); await pageAudit(view); }
-      else { setActiveNav('dashboard'); await pageDashboard(view); }
+      if (page === 'dashboard') { setActiveNav('dashboard'); await pageDashboard(pageRoot); }
+      else if (page === 'orders' && parts[1]) { setActiveNav('orders'); await pageOrderDetail(pageRoot, Number(parts[1])); }
+      else if (page === 'orders') { setActiveNav('orders'); await pageOrders(pageRoot); }
+      else if (page === 'products' && parts[1] === 'new') { setActiveNav('products'); await pageProductForm(pageRoot, 0); }
+      else if (page === 'products' && parts[1]) { setActiveNav('products'); await pageProductForm(pageRoot, Number(parts[1])); }
+      else if (page === 'products') { setActiveNav('products'); await pageProducts(pageRoot); }
+      else if (page === 'categories') { setActiveNav('categories'); await pageCategories(pageRoot); }
+      else if (page === 'cards') { setActiveNav('cards'); await pageCards(pageRoot); }
+      else if (page === 'channels') { setActiveNav('channels'); await pageChannels(pageRoot); }
+      else if (page === 'posts' && parts[1] === 'new') { setActiveNav('posts'); await pagePostForm(pageRoot, 0); }
+      else if (page === 'posts' && parts[1]) { setActiveNav('posts'); await pagePostForm(pageRoot, Number(parts[1])); }
+      else if (page === 'posts') { setActiveNav('posts'); await pagePosts(pageRoot); }
+      else if (page === 'banners') { setActiveNav('banners'); await pageBanners(pageRoot); }
+      else if (page === 'media') { setActiveNav('media'); await pageMedia(pageRoot); }
+      else if (page === 'settings') { setActiveNav('settings'); await pageSettings(pageRoot); }
+      else if (page === 'security') { setActiveNav('security'); await pageSecurity(pageRoot); }
+      else if (page === 'audit') { setActiveNav('audit'); await pageAudit(pageRoot); }
+      else { setActiveNav('dashboard'); await pageDashboard(pageRoot); }
+      if (seq !== routeSeq) return;
+      view.replaceChildren(pageRoot);
+      window.scrollTo(0, 0);
     } catch (err) {
+      if (seq !== routeSeq) return;
       if (err && err.unauthorized) { renderLogin(); return; }
       view.innerHTML = `<div class="card"><div class="badge red">${esc(err.message || t('common.error'))}</div></div>`;
     }
@@ -766,7 +793,7 @@
       </tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">${esc(t('common.empty'))}</td></tr>`}</tbody></table></div>
       ${pagerHtml(res.pagination)}
     </div>`;
-    const form = $('#orders-filter');
+    const form = $('#orders-filter', view);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       state.ordersQuery = { page: 1, status: val(form, 'status'), order_no: val(form, 'order_no'), email: val(form, 'email') };
@@ -1017,7 +1044,7 @@
       </tr></thead><tbody>${rows || `<tr><td colspan="8" class="empty">${esc(t('common.empty'))}</td></tr>`}</tbody></table></div>
       ${pagerHtml(res.pagination)}
     </div>`;
-    const form = $('#products-filter');
+    const form = $('#products-filter', view);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       state.productsQuery = { page: 1, search: val(form, 'search'), category_id: val(form, 'category_id'), is_active: val(form, 'is_active') };

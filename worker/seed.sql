@@ -202,7 +202,8 @@ INSERT OR IGNORE INTO payment_channels (id, name, icon, provider_type, channel_t
   (1, '人工收款（下单后转账给店主）', '', 'manual', 'manual', 'redirect', '0', 0, 0, 0, 0, '{"remark":"下单后请添加店主联系方式完成转账，店主确认收款后发货。"}', 1, 100, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   (2, '易支付（示例，未配置）', '', 'epay', 'alipay', 'redirect', '0', 0, 0, 0, 0, '{}', 0, 80, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   (3, 'USDT（EPUSDT 示例，未配置）', '', 'epusdt', 'usdt', 'redirect', '0', 0, 0, 0, 0, '{}', 0, 60, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-  (4, 'PayPal（示例，未配置）', '', 'paypal', 'paypal', 'redirect', '0', 0, 0, 0, 0, '{}', 0, 40, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+  (4, 'PayPal（示例，未配置）', '', 'paypal', 'paypal', 'redirect', '0', 0, 0, 0, 0, '{}', 0, 40, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  (5, '支付宝（PerPay 经营码）', '', 'perpay', 'alipay', 'redirect', '0', 0, 0, 0, 0, '{}', 0, 90, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 
 -- ---------- 公告 ----------
 INSERT OR IGNORE INTO post_categories (id, parent_id, slug, name_json, icon, sort_order, is_active, created_at, updated_at) VALUES

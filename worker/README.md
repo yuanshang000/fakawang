@@ -48,10 +48,15 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
    | `SESSION_SECRET` | 必填 | 会话/取单密码哈希密钥，建议 32+ 位随机串（`openssl rand -hex 32`） |
    | `TURNSTILE_SITE_KEY` | 可选 | Turnstile Site Key（公开值，可放 Secret 或 Variable） |
    | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；也可后续在后台填写 |
+   | `PERPAY_GATEWAY_URL` | 可选 | 自部署 PerPay 服务的公网 HTTPS 根地址（例如 `https://pay.example.com`，不带路径；可放 Secret 或 Variable） |
+   | `PERPAY_CLIENT_ID` | 可选 | PerPay 后台创建的 API 客户端 ID（可放 Secret 或 Variable） |
+   | `PERPAY_API_SECRET` | 可选 | PerPay API 客户端密钥（43 位 base64url 字符串，放 Secret） |
 
-4. **触发部署**：推送到 `main` 分支（`worker/**` 或 workflow 文件有改动时自动触发），或到 GitHub **Actions → Deploy Worker → Run workflow** 手动触发；首次部署可勾选 `seed_demo_data` 导入示例数据（只勾一次）。
+4. **触发部署**：推送到 `main` 或 `master` 分支（`worker/**` 或 workflow 文件有改动时自动触发），或到 GitHub **Actions → Deploy Worker → Run workflow** 手动触发；首次部署可勾选 `seed_demo_data` 导入示例数据（只勾一次）。
 
-工作流会自动完成：校验所需 Secrets → 检查/创建 D1 数据库 `ysyx-shop` 与 R2 存储桶 `ysyx-media` → 在 CI 工作区内把真实 `database_id`、桶名写入 `wrangler.jsonc`（不提交回仓库）并移除开发默认管理员/会话密钥 → 安装依赖、typecheck、运行测试 → 应用远程 D1 迁移 → `wrangler deploy` → 把 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（及可选 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`）写入 Worker Secrets。人机验证默认已开启游客下单、游客查单、后台登录三个场景，Site Key 与 Secret Key 都配置好（GitHub Secrets 或后台设置）后自动生效；缺少任一密钥时自动按关闭处理，避免锁死登录/下单。任一前置检查或测试失败都会停止，不会部署。
+工作流会自动完成：校验所需 Secrets → 检查/创建 D1 数据库 `ysyx-shop` 与 R2 存储桶 `ysyx-media` → 在 CI 工作区内把真实 `database_id`、桶名写入 `wrangler.jsonc`（不提交回仓库）并移除开发默认管理员/会话密钥 → 安装依赖、typecheck、运行测试 → 应用远程 D1 迁移（可选导入 seed）→ 同步 PerPay 支付渠道配置到 D1 → `wrangler deploy` → 把 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（及可选 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`）写入 Worker Secrets。人机验证默认已开启游客下单、游客查单、后台登录三个场景，Site Key 与 Secret Key 都配置好（GitHub Secrets 或后台设置）后自动生效；缺少任一密钥时自动按关闭处理，避免锁死登录/下单。任一前置检查或测试失败都会停止，不会部署。
+
+PerPay 渠道同步规则：`PERPAY_GATEWAY_URL`、`PERPAY_CLIENT_ID`、`PERPAY_API_SECRET` 三项都配置时，工作流会在 D1 中创建或更新 `provider_type=perpay` 的渠道并启用（名称为「支付宝（PerPay 经营码）」，`channel_type=alipay`）；三项都留空时只保留/创建一个未启用的渠道占位，不修改你已在后台改过的 PerPay 配置；只配置了其中一部分或格式不正确时工作流会报错停止。可选的 `PERPAY_SUBJECT` 放 Repository variable。后续部署好自己的 PerPay 服务后，补全这三个 Secret 并手动 Run workflow 一次即可；然后到后台「系统设置 → 默认支付渠道」选择「支付宝（PerPay 经营码）」（不选则默认人工收款，顾客可在收银台切换）。PerPay 服务必须提供公网 HTTPS 根地址（`gateway_url`），仅本地调试可用 `http://127.0.0.1:6190`。
 
 之后修改代码直接推送即可；修改管理员密码/会话密钥只需更新 GitHub 对应 Secret 后手动 Run workflow 一次；`migrations/` 有新增时工作流会自动应用。若使用非默认资源名/分支，请同步修改 workflow 中的 `DB_NAME`、`BUCKET_NAME` 与 `wrangler.jsonc`，以及 `on.push.branches`。
 
@@ -101,7 +106,8 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 { "gateway_url": "http://127.0.0.1:6190", "client_id": "业务网站 client id", "api_secret": "业务网站 API 签名密钥" }
 ```
 
-- `gateway_url` 只接受 loopback 上的 HTTP（本地）或 HTTPS；生产用 PerPay 的公网域名。
+- `gateway_url` 只接受 loopback 上的 HTTP（本地）或 HTTPS；生产用 PerPay 的公网 HTTPS 根地址（不带路径、查询参数或账号密码）。
+- GitHub Actions 部署可在仓库 Secrets 中配置 `PERPAY_GATEWAY_URL`、`PERPAY_CLIENT_ID`、`PERPAY_API_SECRET`（可选 Variable `PERPAY_SUBJECT`），工作流会在部署时自动创建/更新并启用该渠道；也可以直接到后台「支付渠道」手动新增或编辑 `perpay` 渠道（新增时把 `gateway_url` 从示例的 `http://127.0.0.1:6190` 改成你的 PerPay 公网 HTTPS 地址）。
 - 下单时 Worker 调 `POST /api/v1/orders`（不传 `notify_url` / `return_url`，避开 PerPay 对回调域名的 HTTPS 校验），把 `checkout_url` 作为 `pay_url` 返回给前台。
 - 收款确认由 Worker 主动查单完成：支付页每 10 秒（标签页切到后台时暂停、切回来自动补查）`POST /api/v1/guest/payments/:id/capture`、订单详情页与后台「查询支付状态」、以及 cron 每 5 分钟的 `syncPendingPerpayPayments` 兜底。
 - PerPay 会在原价上加几分钱做对账标识（如 0.01 → 0.06），前台展示的 `payable_amount` 即收银台要求实付的金额，务必按该金额扫码支付。

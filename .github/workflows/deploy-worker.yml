@@ -2,7 +2,7 @@ name: Deploy Worker
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths:
       - 'worker/**'
       - '.github/workflows/deploy-worker.yml'
@@ -178,6 +178,79 @@ jobs:
       - name: Import demo data (optional)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.seed_demo_data }}
         run: pnpm exec wrangler d1 execute "$DB_NAME" --remote --file=./seed.sql --yes
+
+      - name: Sync PerPay payment channel
+        env:
+          PERPAY_GATEWAY_URL: ${{ secrets.PERPAY_GATEWAY_URL || vars.PERPAY_GATEWAY_URL }}
+          PERPAY_CLIENT_ID: ${{ secrets.PERPAY_CLIENT_ID || vars.PERPAY_CLIENT_ID }}
+          PERPAY_API_SECRET: ${{ secrets.PERPAY_API_SECRET }}
+          PERPAY_SUBJECT: ${{ vars.PERPAY_SUBJECT }}
+        run: |
+          set -euo pipefail
+          SQL_FILE="$(mktemp)"
+          export SQL_FILE
+          trap 'rm -f "$SQL_FILE"' EXIT
+          node --input-type=module <<'NODE'
+          import fs from "node:fs"
+
+          const urlRaw = (process.env.PERPAY_GATEWAY_URL || "").trim()
+          const clientId = (process.env.PERPAY_CLIENT_ID || "").trim()
+          const secret = (process.env.PERPAY_API_SECRET || "").trim()
+          const subject = (process.env.PERPAY_SUBJECT || "").trim()
+          const provided = [urlRaw, clientId, secret].filter(Boolean).length
+
+          if (provided > 0 && provided < 3) {
+            console.log("::error::PerPay 配置不完整：请同时设置 PERPAY_GATEWAY_URL、PERPAY_CLIENT_ID、PERPAY_API_SECRET（Secret），或三者全部留空。")
+            process.exit(1)
+          }
+
+          let config = null
+          if (provided === 3) {
+            let origin = ""
+            try {
+              const u = new URL(urlRaw)
+              if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash || u.pathname !== "/") throw new Error("invalid")
+              origin = u.origin
+            } catch (e) {
+              console.log("::error::PERPAY_GATEWAY_URL 无效：请填写 PerPay 服务的公网 HTTPS 根地址（例如 https://pay.example.com），不能带路径、查询参数或账号密码；Cloudflare Worker 无法访问 http 或 127.0.0.1/localhost。")
+              process.exit(1)
+            }
+            if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(clientId)) {
+              console.log("::error::PERPAY_CLIENT_ID 格式错误：需为 3~64 位字母/数字/点/下划线/连字符，且以字母或数字开头。")
+              process.exit(1)
+            }
+            const secretBytes = /^[A-Za-z0-9_-]{43}$/.test(secret) ? Buffer.from(secret, "base64url") : Buffer.alloc(0)
+            if (secretBytes.length !== 32 || secretBytes.toString("base64url") !== secret) {
+              console.log("::error::PERPAY_API_SECRET 格式错误：应为 PerPay 客户端密钥（32 字节密钥的 43 位 base64url 字符串），请从 PerPay 后台的 API 客户端配置中复制。")
+              process.exit(1)
+            }
+            if (subject.length > 200) {
+              console.log("::error::PERPAY_SUBJECT 过长（最多 200 字符）。")
+              process.exit(1)
+            }
+            config = { gateway_url: origin, client_id: clientId, api_secret: secret }
+            if (subject) config.subject = subject
+          }
+
+          const q = (s) => "'" + String(s).replace(/'/g, "''") + "'"
+          const nowSql = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+          const lines = [
+            "INSERT INTO payment_channels (name, icon, provider_type, channel_type, interaction_mode, fee_rate, fixed_fee, min_amount, max_amount, hide_amount_out_range, config_json, is_active, sort_order, created_at, updated_at) " +
+              "SELECT '支付宝（PerPay 经营码）', '', 'perpay', 'alipay', 'redirect', '0', 0, 0, 0, 0, '{}', 0, 90, " + nowSql + ", " + nowSql + " " +
+              "WHERE NOT EXISTS (SELECT 1 FROM payment_channels WHERE provider_type = 'perpay');",
+          ]
+          if (config) {
+            lines.push(
+              "UPDATE payment_channels SET name = '支付宝（PerPay 经营码）', channel_type = 'alipay', interaction_mode = 'redirect', config_json = " + q(JSON.stringify(config)) +
+                ", is_active = 1, updated_at = " + nowSql + " WHERE id = (SELECT id FROM payment_channels WHERE provider_type = 'perpay' ORDER BY id ASC LIMIT 1);"
+            )
+            console.error("PerPay 渠道配置有效，将写入 D1 并启用。如需默认使用 PerPay，请在后台「系统设置 → 默认支付渠道」选择「支付宝（PerPay 经营码）」。")
+          } else {
+            console.error("未提供 PerPay 密钥，将只保留/创建未启用的 PerPay 渠道占位；配置密钥后重新运行本工作流即可自动启用。")
+          }
+          fs.writeFileSync(process.env.SQL_FILE, lines.join("\n") + "\n")
+          NODE
+          pnpm exec wrangler d1 execute "$DB_NAME" --remote --file="$SQL_FILE" --yes
 
       - name: Ensure workers.dev subdomain
         env:
