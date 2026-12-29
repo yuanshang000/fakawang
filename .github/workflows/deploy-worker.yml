@@ -103,22 +103,64 @@ jobs:
           fi
           echo "D1 database_id=$DB_ID"
 
-          if ! BUCKETS="$(pnpm exec wrangler r2 bucket list 2>&1)"; then
-            echo "$BUCKETS"
-            if printf '%s' "$BUCKETS" | grep -qE '10042|enable R2'; then
-              echo "::error::Cloudflare 账号尚未开通 R2。请登录 Cloudflare 控制台 → 左侧 R2 Object Storage → 按页面提示开通（需绑定付款方式，免费额度 10GB/月），开通后重新运行本工作流。R2 无法通过 API 自动开通。"
-            else
-              echo "::error::列出 R2 存储桶失败，请检查 CLOUDFLARE_API_TOKEN 是否包含 Workers R2 Storage:Edit 权限。"
-            fi
-            exit 1
-          fi
-          if ! printf '%s\n' "$BUCKETS" | awk '{print $1}' | grep -qx "$BUCKET_NAME"; then
-            echo "R2 bucket $BUCKET_NAME not found, creating..."
-            if ! pnpm exec wrangler r2 bucket create "$BUCKET_NAME"; then
-              echo "::error::创建 R2 存储桶失败，请确认已开通 R2 且 CLOUDFLARE_API_TOKEN 具有 Workers R2 Storage:Edit 权限。"
-              exit 1
-            fi
-          fi
+          node --input-type=module -e '
+            const account = process.env.CLOUDFLARE_ACCOUNT_ID
+            const token = process.env.CLOUDFLARE_API_TOKEN
+            const bucket = process.env.BUCKET_NAME
+            const base = `https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets`
+            const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+
+            async function listBuckets() {
+              const names = []
+              let cursor = ""
+              while (true) {
+                const url = new URL(base)
+                url.searchParams.set("per_page", "1000")
+                if (cursor) url.searchParams.set("cursor", cursor)
+                const res = await fetch(url, { headers })
+                const body = await res.json()
+                if (!body.success) {
+                  const errors = body.errors || []
+                  const text = JSON.stringify(errors)
+                  if (errors.some((e) => e.code === 10042) || text.includes("enable R2")) {
+                    console.log("::error::Cloudflare 账号尚未开通 R2。请登录 Cloudflare 控制台 → 左侧 R2 Object Storage → 按页面提示开通（需绑定付款方式，免费额度 10GB/月），开通后重新运行本工作流。R2 无法通过 API 自动开通。")
+                  } else {
+                    console.log("::error::列出 R2 存储桶失败，请检查 CLOUDFLARE_API_TOKEN 是否包含 Workers R2 Storage:Edit 权限: " + text)
+                  }
+                  process.exit(1)
+                }
+                const buckets = (body.result && body.result.buckets) || []
+                for (const item of buckets) {
+                  if (item && item.name) names.push(item.name)
+                }
+                const next = body.result_info && body.result_info.cursor
+                if (!next || next === cursor) break
+                cursor = next
+              }
+              return names
+            }
+
+            const names = await listBuckets()
+            if (names.includes(bucket)) {
+              console.log(`R2 bucket ${bucket} already exists`)
+            } else {
+              console.log(`R2 bucket ${bucket} not found, creating...`)
+              const res = await fetch(base, { method: "POST", headers, body: JSON.stringify({ name: bucket }) })
+              const body = await res.json()
+              if (!body.success) {
+                const errors = body.errors || []
+                const alreadyExists = errors.some((e) => e.code === 10004) || errors.some((e) => String(e.message || "").includes("already exists"))
+                if (alreadyExists) {
+                  console.log(`R2 bucket ${bucket} already exists`)
+                } else {
+                  console.log("::error::创建 R2 存储桶失败，请确认已开通 R2 且 CLOUDFLARE_API_TOKEN 具有 Workers R2 Storage:Edit 权限: " + JSON.stringify(errors.length ? errors : body))
+                  process.exit(1)
+                }
+              } else {
+                console.log(`R2 bucket ${bucket} created`)
+              }
+            }
+          '
 
           DB_ID="$DB_ID" node -e '
             const fs = require("fs")
