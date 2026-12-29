@@ -50,6 +50,8 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 
 #### 一、首次准备（只需要在 GitHub 和 Cloudflare 上操作）
 
+0. **先在 Cloudflare 控制台开通 R2（必须）**：登录 Cloudflare → 左侧菜单 **R2 Object Storage** → 按页面提示开通（需要绑定付款方式；免费额度 10GB/月，通常不会扣费）。R2 无法通过 API 自动开通；如果未开通，Actions 会报错 `Please enable R2 through the Cloudflare Dashboard. [code: 10042]`。D1 不需要提前开通，工作流会自动创建。同时需要有一个 **workers.dev 子域名**（账号级，一次性）：可以在 Cloudflare 控制台 **Workers & Pages** 按引导注册，或者不注册，直接在下文第 3 步里添加一个 GitHub Actions Variable `WORKERS_SUBDOMAIN`（例如 `ysyx-shop`，小写字母/数字/连字符），工作流会通过 API 自动注册。
+
 1. **创建 Cloudflare API Token**：登录 Cloudflare → 右上角头像 → **My Profile → API Tokens → Create Token**，选择 `Edit Cloudflare Workers` 模板；确认/补充以下账户权限：
    - `Account → Workers Scripts → Edit`
    - `Account → D1 → Edit`
@@ -71,6 +73,12 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
    | `SESSION_SECRET` | 必填 | 会话/取单密码哈希密钥，建议 32 位以上随机串（可用 `openssl rand -hex 32` 生成） |
    | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；不填则后续在后台「站点设置 → 人机验证」中填写 |
 
+   如果需要工作流自动注册 workers.dev 子域名，再切换到 **Variables** 标签页添加一个 Repository variable（不是 Secret）：
+
+   | Variable 名称 | 值 |
+   | --- | --- |
+   | `WORKERS_SUBDOMAIN` | 期望的 workers.dev 子域名前缀，例如 `ysyx-shop`（小写字母、数字、连字符） |
+
 4. **触发部署**：
    - 把代码推送到 GitHub 的 `main` 分支（`worker/**` 或 workflow 文件有改动时自动触发）；
    - 或打开 GitHub **Actions → Deploy Worker → Run workflow** 手动触发；首次部署想导入示例商品/公告数据，可勾选 `seed_demo_data`（只勾一次，重复导入可能产生重复数据）。
@@ -84,8 +92,9 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 3. 在 CI 工作区内把真实的 D1 `database_id`、R2 桶名写入 `wrangler.jsonc`，并移除配置里的开发默认管理员/会话密钥（不会提交回仓库，仓库里的占位值保持不变）。
 4. 执行 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run test`。
 5. 对远程 D1 执行 `wrangler d1 migrations apply`（每次运行会自动应用尚未执行的迁移）。
-6. 执行 `wrangler deploy` 部署 Worker。
-7. 把 GitHub Secrets 中的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（以及可选的 `TURNSTILE_SECRET_KEY`）同步为 Worker 运行时 Secret。
+6. 检查 workers.dev 子域名：已注册则跳过；未注册且配置了 `WORKERS_SUBDOMAIN` 时通过 Cloudflare API 自动注册；都没有则以明确错误提示停止。
+7. 执行 `wrangler deploy` 部署 Worker。
+8. 把 GitHub Secrets 中的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（以及可选的 `TURNSTILE_SECRET_KEY`）同步为 Worker 运行时 Secret。
 
 #### 三、之后的日常部署
 

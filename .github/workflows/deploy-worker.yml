@@ -103,10 +103,21 @@ jobs:
           fi
           echo "D1 database_id=$DB_ID"
 
-          BUCKETS="$(pnpm exec wrangler r2 bucket list)"
+          if ! BUCKETS="$(pnpm exec wrangler r2 bucket list 2>&1)"; then
+            echo "$BUCKETS"
+            if printf '%s' "$BUCKETS" | grep -qE '10042|enable R2'; then
+              echo "::error::Cloudflare 账号尚未开通 R2。请登录 Cloudflare 控制台 → 左侧 R2 Object Storage → 按页面提示开通（需绑定付款方式，免费额度 10GB/月），开通后重新运行本工作流。R2 无法通过 API 自动开通。"
+            else
+              echo "::error::列出 R2 存储桶失败，请检查 CLOUDFLARE_API_TOKEN 是否包含 Workers R2 Storage:Edit 权限。"
+            fi
+            exit 1
+          fi
           if ! printf '%s\n' "$BUCKETS" | awk '{print $1}' | grep -qx "$BUCKET_NAME"; then
             echo "R2 bucket $BUCKET_NAME not found, creating..."
-            pnpm exec wrangler r2 bucket create "$BUCKET_NAME"
+            if ! pnpm exec wrangler r2 bucket create "$BUCKET_NAME"; then
+              echo "::error::创建 R2 存储桶失败，请确认已开通 R2 且 CLOUDFLARE_API_TOKEN 具有 Workers R2 Storage:Edit 权限。"
+              exit 1
+            fi
           fi
 
           DB_ID="$DB_ID" node -e '
@@ -125,6 +136,42 @@ jobs:
       - name: Import demo data (optional)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.seed_demo_data }}
         run: pnpm exec wrangler d1 execute "$DB_NAME" --remote --file=./seed.sql --yes
+
+      - name: Ensure workers.dev subdomain
+        env:
+          WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            const api = `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/workers/subdomain`
+            const headers = {
+              Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
+              "Content-Type": "application/json",
+            }
+            const currentRes = await fetch(api, { headers })
+            const currentBody = await currentRes.json()
+            if (!currentBody.success) {
+              console.log("::error::查询 workers.dev 子域名失败: " + JSON.stringify(currentBody.errors))
+              process.exit(1)
+            }
+            const current = currentBody.result && currentBody.result.subdomain
+            if (current) {
+              console.log(`workers.dev subdomain already registered: ${current}`)
+              process.exit(0)
+            }
+            const desired = (process.env.WORKERS_SUBDOMAIN || "").trim().toLowerCase()
+            if (!desired) {
+              console.log("::error::Cloudflare 账号尚未注册 workers.dev 子域名。请在 GitHub 仓库 Settings → Secrets and variables → Actions → Variables 添加 WORKERS_SUBDOMAIN（例如 ysyx-shop，小写字母/数字/连字符），或到 Cloudflare 控制台 Workers & Pages 完成一次 workers.dev 注册后重新运行。")
+              process.exit(1)
+            }
+            const putRes = await fetch(api, { method: "PUT", headers, body: JSON.stringify({ subdomain: desired }) })
+            const putBody = await putRes.json()
+            if (!putBody.success) {
+              console.log("::error::注册 workers.dev 子域名失败: " + JSON.stringify(putBody.errors))
+              process.exit(1)
+            }
+            console.log(`workers.dev subdomain registered: ${(putBody.result && putBody.result.subdomain) || desired}`)
+          '
 
       - name: Deploy Worker
         run: pnpm exec wrangler deploy

@@ -34,6 +34,7 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 
 仓库根目录的 `.github/workflows/deploy-worker.yml` 会通过 Cloudflare API 自动创建资源、迁移数据库、部署 Worker 并同步密钥。你只需要在 Cloudflare 创建 API Token，并把 Token 和运维密钥填到 GitHub Secrets：
 
+0. **在 Cloudflare 控制台启用 R2（必须）**：Cloudflare 控制台 → **R2 Object Storage** → 按提示开通（需要绑定付款方式，免费额度 10GB/月）。R2 无法通过 API 自动开通；未开通时 Actions 会报 `Please enable R2 through the Cloudflare Dashboard. [code: 10042]`。D1 无需提前创建，工作流会自动创建。账号还需要 workers.dev 子域名：可在 Cloudflare **Workers & Pages** 引导注册，或在 GitHub 仓库 **Settings → Secrets and variables → Actions → Variables** 添加 `WORKERS_SUBDOMAIN`（如 `ysyx-shop`）让工作流通过 API 自动注册。
 1. **创建 Cloudflare API Token**：Cloudflare **My Profile → API Tokens → Create Token**，使用 `Edit Cloudflare Workers` 模板，并确认包含 `Account → Workers Scripts → Edit`、`Account → D1 → Edit`、`Account → Workers R2 Storage → Edit`、`Account → Account Settings → Read` 权限。
 2. **获取 Account ID**：Cloudflare 控制台地址 `dash.cloudflare.com/<ACCOUNT_ID>/...` 或 Workers & Pages 页面右侧的 Account ID。
 3. **在 GitHub 仓库添加 Secrets**（**Settings → Secrets and variables → Actions → New repository secret**）：
