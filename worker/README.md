@@ -1,4 +1,4 @@
-# dujiao-shop-worker
+# ysyx-shop-worker
 
 基于原版 [dujiao-next](https://github.com/dujiao-next/dujiao-next) 修改的 Cloudflare Workers 个人数字商品店铺（遵循 GPL-3.0 license）：Workers + D1 + R2 + Static Assets，前台为裁剪后的原版前端（纯游客下单 / 查单，无用户账号体系，仅简体中文），后台为 `public/admin` 下的轻量管理界面（单管理员，需要登录）。
 
@@ -30,25 +30,36 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 
 ## 部署到 Cloudflare
 
-### GitHub Actions 自动部署
+### GitHub Actions 自动部署（推荐，不需要本地 wrangler）
 
-仓库根目录的 `.github/workflows/deploy-worker.yml` 会在推送到 `main`（`worker/**` 有改动时）或手动 `workflow_dispatch` 时自动部署：
+仓库根目录的 `.github/workflows/deploy-worker.yml` 会通过 Cloudflare API 自动创建资源、迁移数据库、部署 Worker 并同步密钥。你只需要在 Cloudflare 创建 API Token，并把 Token 和运维密钥填到 GitHub Secrets：
 
-1. 按下方第 1～3 步准备好 Cloudflare 资源、`wrangler.jsonc` 中的 `database_id`、生产密钥和远程数据库迁移。
-2. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 添加：
-   - `CLOUDFLARE_API_TOKEN`：Cloudflare API Token，至少需要 `Workers Scripts:Edit`、`D1:Edit` 权限（可使用 `Edit Cloudflare Workers` 模板）。
-   - `CLOUDFLARE_ACCOUNT_ID`：Cloudflare 账户 ID。
-3. 工作流会依次执行 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run test`，全部通过后执行 `pnpm exec wrangler deploy`。任一检查失败都不会部署。
+1. **创建 Cloudflare API Token**：Cloudflare **My Profile → API Tokens → Create Token**，使用 `Edit Cloudflare Workers` 模板，并确认包含 `Account → Workers Scripts → Edit`、`Account → D1 → Edit`、`Account → Workers R2 Storage → Edit`、`Account → Account Settings → Read` 权限。
+2. **获取 Account ID**：Cloudflare 控制台地址 `dash.cloudflare.com/<ACCOUNT_ID>/...` 或 Workers & Pages 页面右侧的 Account ID。
+3. **在 GitHub 仓库添加 Secrets**（**Settings → Secrets and variables → Actions → New repository secret**）：
 
-注意：自动部署只负责发布 Worker 代码，不会自动执行 D1 迁移或写入密钥；`migrations/` 有新增时请先在本地运行 `pnpm run db:migrate:remote`。
+   | Secret 名称 | 是否必填 | 说明 |
+   | --- | --- | --- |
+   | `CLOUDFLARE_API_TOKEN` | 必填 | 第 1 步的 API Token |
+   | `CLOUDFLARE_ACCOUNT_ID` | 必填 | 第 2 步的 Account ID |
+   | `ADMIN_USERNAME` | 必填 | 后台管理员用户名 |
+   | `ADMIN_PASSWORD` | 必填 | 后台管理员密码 |
+   | `SESSION_SECRET` | 必填 | 会话/取单密码哈希密钥，建议 32+ 位随机串（`openssl rand -hex 32`） |
+   | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；不填则后续在后台填写 |
+
+4. **触发部署**：推送到 `main` 分支（`worker/**` 或 workflow 文件有改动时自动触发），或到 GitHub **Actions → Deploy Worker → Run workflow** 手动触发；首次部署可勾选 `seed_demo_data` 导入示例数据（只勾一次）。
+
+工作流会自动完成：校验所需 Secrets → 检查/创建 D1 数据库 `ysyx-shop` 与 R2 存储桶 `ysyx-media` → 在 CI 工作区内把真实 `database_id`、桶名写入 `wrangler.jsonc`（不提交回仓库）并移除开发默认管理员/会话密钥 → 安装依赖、typecheck、运行测试 → 应用远程 D1 迁移 → `wrangler deploy` → 把 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（及可选 `TURNSTILE_SECRET_KEY`）写入 Worker Secrets。任一前置检查或测试失败都会停止，不会部署。
+
+之后修改代码直接推送即可；修改管理员密码/会话密钥只需更新 GitHub 对应 Secret 后手动 Run workflow 一次；`migrations/` 有新增时工作流会自动应用。若使用非默认资源名/分支，请同步修改 workflow 中的 `DB_NAME`、`BUCKET_NAME` 与 `wrangler.jsonc`，以及 `on.push.branches`。
 
 ### 本地手动部署
 
 1. 创建资源并替换 `wrangler.jsonc` 中的占位 ID：
 
    ```bash
-   pnpm exec wrangler d1 create dujiao-shop          # 把输出的 database_id 填到 wrangler.jsonc
-   pnpm exec wrangler r2 bucket create dujiao-media
+   pnpm exec wrangler d1 create ysyx-shop          # 把输出的 database_id 填到 wrangler.jsonc
+   pnpm exec wrangler r2 bucket create ysyx-media
    ```
 
 2. 设置生产密钥（不要把真实密钥写进 `wrangler.jsonc`）：
@@ -66,7 +77,7 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 
    ```bash
    pnpm run db:migrate:remote
-   pnpm exec wrangler d1 execute dujiao-shop --remote --file=./seed.sql
+   pnpm exec wrangler d1 execute ysyx-shop --remote --file=./seed.sql
    ```
 
 4. 部署：

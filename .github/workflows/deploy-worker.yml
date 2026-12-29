@@ -7,6 +7,12 @@ on:
       - 'worker/**'
       - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
+    inputs:
+      seed_demo_data:
+        description: '导入 seed.sql 示例数据（仅首次部署时勾选，重复导入可能产生重复数据）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -21,9 +27,32 @@ jobs:
     defaults:
       run:
         working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DB_NAME: ysyx-shop
+      BUCKET_NAME: ysyx-media
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate required secrets
+        env:
+          ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID ADMIN_USERNAME ADMIN_PASSWORD SESSION_SECRET; do
+            if [ -z "${!name:-}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::缺少 GitHub Secrets:$missing"
+            exit 1
+          fi
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -46,8 +75,71 @@ jobs:
       - name: Run tests
         run: pnpm run test
 
-      - name: Deploy to Cloudflare Workers
+      - name: Provision Cloudflare D1 and R2
+        run: |
+          set -euo pipefail
+
+          get_db_id() {
+            pnpm exec wrangler d1 list --json | node -e '
+              let s = ""
+              process.stdin.on("data", (d) => (s += d))
+              process.stdin.on("end", () => {
+                const rows = JSON.parse(s)
+                const row = (Array.isArray(rows) ? rows : []).find((x) => x && x.name === process.env.DB_NAME)
+                process.stdout.write(row ? (row.uuid || row.id || "") : "")
+              })
+            '
+          }
+
+          DB_ID="$(get_db_id)"
+          if [ -z "$DB_ID" ]; then
+            echo "D1 database $DB_NAME not found, creating..."
+            pnpm exec wrangler d1 create "$DB_NAME"
+            DB_ID="$(get_db_id)"
+          fi
+          if [ -z "$DB_ID" ]; then
+            echo "::error::无法获取 D1 database_id"
+            exit 1
+          fi
+          echo "D1 database_id=$DB_ID"
+
+          BUCKETS="$(pnpm exec wrangler r2 bucket list)"
+          if ! printf '%s\n' "$BUCKETS" | awk '{print $1}' | grep -qx "$BUCKET_NAME"; then
+            echo "R2 bucket $BUCKET_NAME not found, creating..."
+            pnpm exec wrangler r2 bucket create "$BUCKET_NAME"
+          fi
+
+          DB_ID="$DB_ID" node -e '
+            const fs = require("fs")
+            const file = "wrangler.jsonc"
+            let content = fs.readFileSync(file, "utf8")
+            content = content.replace(/("database_id"\s*:\s*")[^"]*(")/, `$1${process.env.DB_ID}$2`)
+            content = content.replace(/("bucket_name"\s*:\s*")[^"]*(")/, `$1${process.env.BUCKET_NAME}$2`)
+            content = content.replace(/^[ \t]*"(?:ADMIN_USERNAME|ADMIN_PASSWORD|SESSION_SECRET)"[ \t]*:[ \t]*"[^"]*",?[ \t]*\r?\n/gm, "")
+            fs.writeFileSync(file, content)
+          '
+
+      - name: Apply D1 migrations
+        run: pnpm exec wrangler d1 migrations apply "$DB_NAME" --remote --force
+
+      - name: Import demo data (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.seed_demo_data }}
+        run: pnpm exec wrangler d1 execute "$DB_NAME" --remote --file=./seed.sql --yes
+
+      - name: Deploy Worker
         run: pnpm exec wrangler deploy
+
+      - name: Sync Worker runtime secrets
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ADMIN_USERNAME" | pnpm exec wrangler secret put ADMIN_USERNAME
+          printf '%s' "$ADMIN_PASSWORD" | pnpm exec wrangler secret put ADMIN_PASSWORD
+          printf '%s' "$SESSION_SECRET" | pnpm exec wrangler secret put SESSION_SECRET
+          if [ -n "${TURNSTILE_SECRET_KEY:-}" ]; then
+            printf '%s' "$TURNSTILE_SECRET_KEY" | pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
+          fi

@@ -1,5 +1,5 @@
 {
-  "name": "dujiao-shop-worker",
+  "name": "ysyx-shop-worker",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -8,9 +8,9 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate:local": "wrangler d1 migrations apply dujiao-shop --local",
-    "db:seed:local": "wrangler d1 execute dujiao-shop --local --file=./seed.sql",
-    "db:migrate:remote": "wrangler d1 migrations apply dujiao-shop --remote"
+    "db:migrate:local": "wrangler d1 migrations apply ysyx-shop --local",
+    "db:seed:local": "wrangler d1 execute ysyx-shop --local --file=./seed.sql",
+    "db:migrate:remote": "wrangler d1 migrations apply ysyx-shop --remote"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["esbuild", "workerd"]

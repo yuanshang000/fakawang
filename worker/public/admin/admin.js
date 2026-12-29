@@ -1,4 +1,4 @@
-/* dujiao-next 极简个人店 · 管理后台（无构建依赖的原生 JS 单页应用） */
+/* ysyx 极简个人店 · 管理后台（无构建依赖的原生 JS 单页应用） */
 (function () {
   'use strict';
 

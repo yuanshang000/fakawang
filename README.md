@@ -1,4 +1,4 @@
-# ysyx店铺 · dujiao-next Cloudflare Workers 版
+# ysyx店铺 · Cloudflare Workers 版
 
 本项目是基于原版 [dujiao-next](https://github.com/dujiao-next/dujiao-next) 修改而来的 Cloudflare Workers 个人数字商品店铺，遵循 **GPL-3.0 license**（见仓库根目录 [LICENSE](./LICENSE)）。
 
@@ -44,21 +44,60 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 
 ## 部署到 Cloudflare
 
-### 方式一：GitHub Actions 自动部署（推荐）
+### 方式一：GitHub Actions 全自动部署（推荐，不需要本地安装或登录 wrangler）
 
-1. 把 `worker/wrangler.jsonc` 中的 D1 `database_id` 替换为 `pnpm exec wrangler d1 create dujiao-shop` 输出的真实 ID，并创建 R2 存储桶 `pnpm exec wrangler r2 bucket create dujiao-media`（按需修改 `r2_buckets[0].bucket_name`）。
-2. 首次部署前在本地设置生产密钥：`cd worker` 后执行 `pnpm exec wrangler secret put ADMIN_USERNAME` / `ADMIN_PASSWORD` / `SESSION_SECRET`，不要沿用 `wrangler.jsonc` 中的开发默认值。
-3. 执行远程数据库迁移：`cd worker && pnpm run db:migrate:remote`（可选：导入 `seed.sql`）。之后迁移如有变更，需要再次执行。
-4. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 添加两个 Repository secrets：
-   - `CLOUDFLARE_API_TOKEN`：Cloudflare API Token，至少需要 `Workers Scripts:Edit`、`D1:Edit` 权限（可直接使用 `Edit Cloudflare Workers` 模板）。
-   - `CLOUDFLARE_ACCOUNT_ID`：Cloudflare 账户 ID。
-5. 推送到 `main` 分支（仅当 `worker/**` 或该 workflow 文件有改动时触发），或在 GitHub **Actions → Deploy Worker → Run workflow** 手动触发。工作流会依次安装依赖、类型检查、运行单元测试，全部通过后执行 `pnpm exec wrangler deploy`。
+配置文件：`.github/workflows/deploy-worker.yml`。你只需要准备一个 Cloudflare 账号并把 API Token 配到 GitHub，工作流会通过 Cloudflare API 自动创建 D1 数据库和 R2 存储桶、写入真实 `database_id`、执行数据库迁移、部署 Worker 并同步运行时密钥。不需要在本地执行 `wrangler`。
 
-工作流配置文件见 [`.github/workflows/deploy-worker.yml`](./.github/workflows/deploy-worker.yml)。
+#### 一、首次准备（只需要在 GitHub 和 Cloudflare 上操作）
+
+1. **创建 Cloudflare API Token**：登录 Cloudflare → 右上角头像 → **My Profile → API Tokens → Create Token**，选择 `Edit Cloudflare Workers` 模板；确认/补充以下账户权限：
+   - `Account → Workers Scripts → Edit`
+   - `Account → D1 → Edit`
+   - `Account → Workers R2 Storage → Edit`
+   - `Account → Account Settings → Read`
+
+   创建后复制 Token（只显示一次）。
+
+2. **获取 Cloudflare Account ID**：登录 Cloudflare 控制台后地址栏 `dash.cloudflare.com/<ACCOUNT_ID>/...` 中的那串字符，或 Workers & Pages 页面右侧的 Account ID。
+
+3. **在 GitHub 仓库添加 Secrets**：打开仓库 **Settings → Secrets and variables → Actions → New repository secret**，逐个添加：
+
+   | Secret 名称 | 是否必填 | 值 |
+   | --- | --- | --- |
+   | `CLOUDFLARE_API_TOKEN` | 必填 | 第 1 步创建的 Cloudflare API Token |
+   | `CLOUDFLARE_ACCOUNT_ID` | 必填 | 第 2 步获取的 Cloudflare Account ID |
+   | `ADMIN_USERNAME` | 必填 | 后台管理员用户名 |
+   | `ADMIN_PASSWORD` | 必填 | 后台管理员密码 |
+   | `SESSION_SECRET` | 必填 | 会话/取单密码哈希密钥，建议 32 位以上随机串（可用 `openssl rand -hex 32` 生成） |
+   | `TURNSTILE_SECRET_KEY` | 可选 | Turnstile Secret Key；不填则后续在后台「站点设置 → 人机验证」中填写 |
+
+4. **触发部署**：
+   - 把代码推送到 GitHub 的 `main` 分支（`worker/**` 或 workflow 文件有改动时自动触发）；
+   - 或打开 GitHub **Actions → Deploy Worker → Run workflow** 手动触发；首次部署想导入示例商品/公告数据，可勾选 `seed_demo_data`（只勾一次，重复导入可能产生重复数据）。
+
+5. **查看结果**：在 **Actions → Deploy Worker** 查看运行日志，成功后到 Cloudflare **Workers & Pages → ysyx-shop** 查看访问地址；后台为 `https://<你的 Worker 域名>/admin/`，用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 登录。
+
+#### 二、工作流自动做了什么
+
+1. 检查必需的 Secrets 是否已配置（缺失直接失败，不会用默认密码上线）。
+2. 通过 Cloudflare API 检查 D1 数据库 `ysyx-shop` 和 R2 存储桶 `ysyx-media`，不存在时自动创建。
+3. 在 CI 工作区内把真实的 D1 `database_id`、R2 桶名写入 `wrangler.jsonc`，并移除配置里的开发默认管理员/会话密钥（不会提交回仓库，仓库里的占位值保持不变）。
+4. 执行 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run test`。
+5. 对远程 D1 执行 `wrangler d1 migrations apply`（每次运行会自动应用尚未执行的迁移）。
+6. 执行 `wrangler deploy` 部署 Worker。
+7. 把 GitHub Secrets 中的 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`SESSION_SECRET`（以及可选的 `TURNSTILE_SECRET_KEY`）同步为 Worker 运行时 Secret。
+
+#### 三、之后的日常部署
+
+- 修改 `worker/` 下的代码后推送到 `main` 即可自动部署，或手动 Run workflow。
+- 修改管理员密码/会话密钥：更新 GitHub 里的对应 Secret，再手动 Run workflow 一次即可同步到 Worker。
+- `worker/migrations/` 新增迁移文件后直接推送即可，工作流会自动应用；其他配置（支付渠道、商品、横幅、Turnstile）仍在网站后台修改，不需要重新部署。
+- 如果资源名不是默认的 `ysyx-shop` / `ysyx-media`，同时修改 `.github/workflows/deploy-worker.yml` 里的 `DB_NAME`、`BUCKET_NAME` 和 `worker/wrangler.jsonc` 中的名称。
+- 如果你的 GitHub 默认分支不是 `main`，修改 workflow 中的 `on.push.branches`。
 
 ### 方式二：本地手动部署
 
-1. 把 `worker/wrangler.jsonc` 中的 D1 `database_id` 替换为 `pnpm exec wrangler d1 create dujiao-shop` 输出的真实 ID，并创建 R2 存储桶 `pnpm exec wrangler r2 bucket create dujiao-media`。
+1. 把 `worker/wrangler.jsonc` 中的 D1 `database_id` 替换为 `pnpm exec wrangler d1 create ysyx-shop` 输出的真实 ID，并创建 R2 存储桶 `pnpm exec wrangler r2 bucket create ysyx-media`。
 2. 用 `wrangler secret put ADMIN_USERNAME` / `ADMIN_PASSWORD` / `SESSION_SECRET` 设置生产密钥，不要沿用 `wrangler.jsonc` 中的开发默认值。
 3. 执行数据库迁移：`cd worker && pnpm run db:migrate:remote`（可选：导入 `seed.sql`）。
 4. 部署：`cd worker && pnpm run deploy`。

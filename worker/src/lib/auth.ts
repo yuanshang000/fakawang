@@ -63,7 +63,7 @@ export function parseGuestAuthHeader(header: string | null | undefined): GuestCr
 }
 
 export function guestSecret(env: Env): string {
-  return env.SESSION_SECRET || env.ADMIN_PASSWORD || 'dujiao-dev-secret'
+  return env.SESSION_SECRET || env.ADMIN_PASSWORD || 'ysyx-dev-secret'
 }
 
 export async function guestCredentials(
