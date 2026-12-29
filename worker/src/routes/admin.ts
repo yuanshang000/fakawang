@@ -27,6 +27,7 @@ import {
   destroyAdminSession,
   requireAdmin,
   requireRateLimit,
+  requireTurnstile,
   verifyAdminLogin,
   writeAudit,
   type AdminIdentity,
@@ -166,6 +167,7 @@ adminRoutes.post('/login', async (c) => {
   const username = asString(body.username).trim()
   const password = asString(body.password)
   await requireRateLimit(c, c.env.DB, `admin-login:${clientIp(c) || 'anon'}`, 15, 60)
+  await requireTurnstile(c, body, 'login')
   if (!username || !password) throw apiError(400, 'error.invalid_params')
   const admin = await verifyAdminLogin(c.env, username, password)
   if (!admin) throw apiError(401, 'error.admin_invalid_credentials')

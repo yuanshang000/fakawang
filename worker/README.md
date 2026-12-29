@@ -118,12 +118,12 @@ pnpm exec wrangler dev --port 8788 --ip 127.0.0.1
 
 后台「站点设置 → 人机验证（Cloudflare Turnstile）」可配置：
 
-- 验证方式选 `Cloudflare Turnstile`，按需勾选场景「游客下单时校验」「游客查单时校验」，填 Cloudflare 控制台给的 Site Key 与 Secret Key。
+- 验证方式选 `Cloudflare Turnstile`，按需勾选场景「游客下单时校验」「游客查单时校验」「后台登录时校验」，填 Cloudflare 控制台给的 Site Key 与 Secret Key。
 - `secret_key`（或环境变量 `TURNSTILE_SECRET_KEY`）只留在服务端，`/api/v1/public/config` 不会返回它；开启任意场景但没填 Key 时后台会拒绝保存，避免对应操作全部失败。
-- 校验逻辑：`POST /api/v1/guest/orders`、`POST /api/v1/guest/orders/create-and-pay`（场景 `guest_create_order`）与 `GET /api/v1/guest/orders`（场景 `guest_order_lookup`，从查询参数 `captcha_token` 取 token）在限流之后调用 `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`（`secret` + `response` + `remoteip`），`success !== true` 返回 400 `error.captcha_failed`。未开启对应场景时完全不校验，行为和以前一致；查单页每次查询后会重置验证组件并重新获取 token。
+- 校验逻辑：`POST /api/v1/guest/orders`、`POST /api/v1/guest/orders/create-and-pay`（场景 `guest_create_order`）、`GET /api/v1/guest/orders`（场景 `guest_order_lookup`，从查询参数 `captcha_token` 取 token）与 `POST /api/v1/admin/login`（场景 `login`，从 `captcha_payload.turnstile_token` 或 `turnstile_token` 取 token）在限流之后调用 `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`（`secret` + `response` + `remoteip`），`success !== true` 返回 400 `error.captcha_failed`。未开启对应场景时完全不校验，行为和以前一致；查单页与后台登录页每次提交/查询后会重置验证组件并重新获取 token（后台登录页每次加载都会读取最新验证码配置）。
 - **中国大陆网络**：Turnstile 的浏览器脚本 `api.js` 由 Cloudflare 提供，大陆网络是否可达取决于当地线路（本项目未做实测）。前台配置里的 `script_url` 留空使用官方 `https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit`；如果加载失败，前端会自动再尝试官方地址一次。若官方地址在你的用户那边不可用，可把 `api.js` 反代到你自己的域名后把地址填进「前端脚本地址」，前台会优先加载它。服务端 `verify_url` 由 Worker 在 Cloudflare 网络内发起请求，通常保持留空即可。
-- 自测清单：① 打开卖家后台保存配置；② 匿名打开 `/checkout`，确认出现 Turnstile 组件并能拿到 token；③ 不带 `captcha_payload` 直接 `curl -X POST /api/v1/guest/orders`、不带 `captcha_token` 直接 `curl /api/v1/guest/orders` 应返回 400「人机验证未通过」；④ 挡住请求后到 Cloudflare 后台观察 Workers 请求数是否回落。
-- **本地测试**：`seed.sql` 默认把验证方式设为 `none`，所以本地默认看不到验证码。本地联调时在后台「站点设置 → 人机验证」选择 `Cloudflare Turnstile`、勾选「游客下单时校验」「游客查单时校验」，填入 Cloudflare 官方测试密钥即可：Site Key `1x00000000000000000000AA`、Secret Key `1x0000000000000000000000000000000AA`（该测试密钥对任意 token 都返回通过，仅用于本地验证组件与链路，线上必须换成自己的真实密钥）。保存后打开商品 → 立即购买进入 `/checkout`，在「购买方式」下方「验证码」一栏即可看到 Turnstile 组件；打开 `/guest/orders`，在查询按钮下方同样会出现「验证码」组件（测试密钥组件会显示“仅用于测试，始终通过”）。注意前台 `localStorage` 的站点配置缓存 5 分钟，本地切换后清掉 `dj-site-config-v2` 或等缓存过期再刷新。
+- 自测清单：① 打开卖家后台保存配置；② 匿名打开 `/checkout`，确认出现 Turnstile 组件并能拿到 token；③ 不带 `captcha_payload` 直接 `curl -X POST /api/v1/guest/orders`、不带 `captcha_token` 直接 `curl /api/v1/guest/orders`、不带 `captcha_payload` 直接 `curl -X POST /api/v1/admin/login` 应返回 400「人机验证未通过」；④ 挡住请求后到 Cloudflare 后台观察 Workers 请求数是否回落。
+- **本地测试**：`seed.sql` 默认把验证方式设为 `none`，所以本地默认看不到验证码。本地联调时在后台「站点设置 → 人机验证」选择 `Cloudflare Turnstile`、勾选「游客下单时校验」「游客查单时校验」「后台登录时校验」，填入 Cloudflare 官方测试密钥即可：Site Key `1x00000000000000000000AA`、Secret Key `1x0000000000000000000000000000000AA`（该测试密钥对任意 token 都返回通过，仅用于本地验证组件与链路，线上必须换成自己的真实密钥）。保存后打开商品 → 立即购买进入 `/checkout`，在「购买方式」下方「验证码」一栏即可看到 Turnstile 组件；打开 `/guest/orders`，在查询按钮下方同样会出现「验证码」组件；退出后台后打开 `/admin/` 登录页，同样会在登录按钮上方看到「人机验证」组件（测试密钥组件会显示“仅用于测试，始终通过”）。注意前台 `localStorage` 的站点配置缓存 5 分钟，本地切换后清掉 `dj-site-config-v2` 或等缓存过期再刷新。
 
 **减少请求的做法**
 

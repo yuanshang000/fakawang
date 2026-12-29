@@ -12,6 +12,9 @@
     'login.submitting': ['登录中…', '登入中…', 'Signing in…'],
     'login.failed': ['登录失败', '登入失敗', 'Sign in failed'],
     'login.loggedOut': ['已退出登录', '已登出', 'Signed out'],
+    'login.captcha': ['人机验证', '人機驗證', 'Human verification'],
+    'login.captchaRequired': ['请先完成人机验证', '請先完成人機驗證', 'Please complete the human verification'],
+    'login.captchaFailed': ['人机验证加载失败，请刷新页面重试', '人機驗證載入失敗，請重新整理頁面後再試', 'Failed to load verification. Please refresh and try again.'],
     'common.save': ['保存', '儲存', 'Save'],
     'common.cancel': ['取消', '取消', 'Cancel'],
     'common.delete': ['删除', '刪除', 'Delete'],
@@ -300,6 +303,7 @@
     'settings.captchaScenes': ['启用场景', '啟用場景', 'Scenes'],
     'settings.captchaSceneGuestOrder': ['游客下单时校验', '遊客下單時校驗', 'Verify on guest order creation'],
     'settings.captchaSceneGuestOrderLookup': ['游客查单时校验', '遊客查單時校驗', 'Verify on guest order lookup'],
+    'settings.captchaSceneLogin': ['后台登录时校验', '後台登入時校驗', 'Verify on admin login'],
     'settings.turnstileSiteKey': ['Turnstile Site Key', 'Turnstile Site Key', 'Turnstile Site Key'],
     'settings.turnstileSecretKey': ['Turnstile Secret Key', 'Turnstile Secret Key', 'Turnstile Secret Key'],
     'settings.turnstileScriptUrl': ['前端脚本地址（留空用官方）', '前端腳本網址（留空用官方）', 'Widget Script URL (empty = official)'],
@@ -503,12 +507,66 @@
   }
 
   // ------------------------------------------------------------------ login
+  let loginCaptcha = { enabled: false, token: '', widgetId: null };
+
+  async function loadTurnstileScript(primaryUrl) {
+    if (window.turnstile) return;
+    const official = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    const urls = [];
+    if (primaryUrl) urls.push(primaryUrl);
+    if (urls.indexOf(official) === -1) urls.push(official);
+    let lastErr = null;
+    for (const src of urls) {
+      try {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = src; s.async = true; s.defer = true;
+          s.onload = () => resolve();
+          s.onerror = () => { s.remove(); reject(new Error('turnstile script failed')); };
+          document.head.appendChild(s);
+        });
+        if (window.turnstile) return;
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('turnstile unavailable');
+  }
+
+  async function initLoginCaptcha(form) {
+    const fieldEl = $('#login-captcha-field', form);
+    const widgetEl = $('#login-captcha-widget', form);
+    const capErrEl = $('#login-captcha-err', form);
+    loginCaptcha = { enabled: false, token: '', widgetId: null };
+    try {
+      const res = await fetch('/api/v1/public/config?ts=' + Date.now(), { cache: 'no-store' });
+      const json = await res.json();
+      const captcha = (json && json.data && json.data.captcha) || {};
+      const enabled = String(captcha.provider || 'none').toLowerCase() === 'turnstile' && !!(captcha.scenes && captcha.scenes.login);
+      if (!enabled) { fieldEl.style.display = 'none'; return; }
+      const siteKey = String((captcha.turnstile && captcha.turnstile.site_key) || '').trim();
+      const scriptUrl = String((captcha.turnstile && captcha.turnstile.script_url) || '').trim();
+      fieldEl.style.display = '';
+      if (!siteKey) throw new Error('missing site key');
+      await loadTurnstileScript(scriptUrl);
+      if (!window.turnstile) throw new Error('turnstile unavailable');
+      loginCaptcha.enabled = true;
+      loginCaptcha.widgetId = window.turnstile.render(widgetEl, {
+        sitekey: siteKey,
+        callback: (token) => { loginCaptcha.token = token || ''; },
+        'expired-callback': () => { loginCaptcha.token = ''; },
+        'error-callback': () => { loginCaptcha.token = ''; },
+      });
+    } catch (e) {
+      capErrEl.textContent = t('login.captchaFailed');
+    }
+  }
+
   function renderLogin() {
     document.body.innerHTML = `<div class="login-wrap"><form class="login-card" id="login-form">
       <h1>${esc(t('app.title'))}</h1>
       <p class="sub">${esc(t('login.subtitle'))}</p>
       <div class="field"><label>${esc(t('login.username'))}</label><input type="text" name="username" autocomplete="username" required autofocus></div>
       <div class="field"><label>${esc(t('login.password'))}</label><input type="password" name="password" autocomplete="current-password" required></div>
+      <div class="field" id="login-captcha-field" style="display:none"><label>${esc(t('login.captcha'))}</label><div id="login-captcha-widget" style="min-height:65px"></div><div id="login-captcha-err" class="small" style="color:var(--danger)"></div></div>
       <div id="login-err" class="small" style="color:var(--danger);min-height:18px;margin-bottom:6px"></div>
       <button type="submit" class="btn primary" style="width:100%;height:40px">${esc(t('login.submit'))}</button>
     </form></div>`;
@@ -518,19 +576,33 @@
       const btn = $('button[type=submit]', form);
       const errEl = $('#login-err');
       errEl.textContent = '';
+      if (loginCaptcha.enabled && !loginCaptcha.token) {
+        errEl.textContent = t('login.captchaRequired');
+        return;
+      }
       btn.disabled = true; btn.textContent = t('login.submitting');
+      const resetCaptcha = () => {
+        if (loginCaptcha.enabled && loginCaptcha.widgetId !== null && window.turnstile) {
+          window.turnstile.reset(loginCaptcha.widgetId);
+          loginCaptcha.token = '';
+        }
+      };
       try {
-        const res = await api('/login', { method: 'POST', body: { username: val(form, 'username'), password: val(form, 'password') } });
+        const body = { username: val(form, 'username'), password: val(form, 'password') };
+        if (loginCaptcha.enabled && loginCaptcha.token) body.captcha_payload = { turnstile_token: loginCaptcha.token };
+        const res = await api('/login', { method: 'POST', body });
         state.token = res.data.token;
         state.user = res.data.user;
         localStorage.setItem('dj_admin_token', state.token);
         location.hash = '#/dashboard';
         await route();
       } catch (err) {
+        resetCaptcha();
         errEl.textContent = err.message || t('login.failed');
         btn.disabled = false; btn.textContent = t('login.submit');
       }
     });
+    initLoginCaptcha(form);
   }
 
   // ------------------------------------------------------------------ shell
@@ -1575,7 +1647,7 @@
       <div class="card"><h2>${esc(t('settings.captcha'))}</h2>
         <div class="grid cols-2">
           ${field(t('settings.captchaProvider'), selectField('captcha.provider', [{ value: 'none', label: t('settings.captchaProvider.none') }, { value: 'turnstile', label: t('settings.captchaProvider.turnstile') }], captcha.provider || 'none'))}
-          ${field(t('settings.captchaScenes'), `<div style="display:flex;flex-direction:column;gap:8px">${checkbox('captcha.scenes.guest_create_order', Boolean(capScenes.guest_create_order), t('settings.captchaSceneGuestOrder'))}${checkbox('captcha.scenes.guest_order_lookup', Boolean(capScenes.guest_order_lookup), t('settings.captchaSceneGuestOrderLookup'))}</div>`)}
+          ${field(t('settings.captchaScenes'), `<div style="display:flex;flex-direction:column;gap:8px">${checkbox('captcha.scenes.guest_create_order', Boolean(capScenes.guest_create_order), t('settings.captchaSceneGuestOrder'))}${checkbox('captcha.scenes.guest_order_lookup', Boolean(capScenes.guest_order_lookup), t('settings.captchaSceneGuestOrderLookup'))}${checkbox('captcha.scenes.login', Boolean(capScenes.login), t('settings.captchaSceneLogin'))}</div>`)}
         </div>
         <div class="grid cols-2">
           ${field(t('settings.turnstileSiteKey'), input('captcha.turnstile.site_key', capTurnstile.site_key || ''))}
@@ -1613,7 +1685,7 @@
         };
         const captchaPayload = {
           provider: val(form, 'captcha.provider') || 'none',
-          scenes: { guest_create_order: val(form, 'captcha.scenes.guest_create_order'), guest_order_lookup: val(form, 'captcha.scenes.guest_order_lookup') },
+          scenes: { guest_create_order: val(form, 'captcha.scenes.guest_create_order'), guest_order_lookup: val(form, 'captcha.scenes.guest_order_lookup'), login: val(form, 'captcha.scenes.login') },
           turnstile: {
             site_key: val(form, 'captcha.turnstile.site_key'),
             secret_key: val(form, 'captcha.turnstile.secret_key'),
