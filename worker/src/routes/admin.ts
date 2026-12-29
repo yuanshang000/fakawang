@@ -191,7 +191,7 @@ adminRoutes.post('/logout', async (c) => {
 
 const secured = new Hono<AdminContext>()
 secured.use('*', requireAdmin())
-// 后台任何写入成功后递增公共缓存版本，让前台 /public/* 立刻拿到新数据
+// 后台任何写入成功后递增公共缓存版本，让 sitemap 等边缘缓存立即使用新数据
 secured.use('*', async (c, next) => {
   await next()
   const method = c.req.method.toUpperCase()
@@ -1236,7 +1236,7 @@ secured.get('/posts', async (c) => {
   const whereSql = where.join(' AND ')
   const totalRow = await c.env.DB.prepare(`SELECT COUNT(*) AS total FROM posts WHERE ${whereSql}`).bind(...binds).first<{ total: number }>()
   const total = Number(totalRow?.total || 0)
-  const res = await c.env.DB.prepare(`SELECT * FROM posts WHERE ${whereSql} ORDER BY sort_order DESC, id DESC LIMIT ? OFFSET ?`)
+  const res = await c.env.DB.prepare(`SELECT * FROM posts WHERE ${whereSql} ORDER BY COALESCE(NULLIF(published_at, ''), created_at) DESC, sort_order DESC, id DESC LIMIT ? OFFSET ?`)
     .bind(...binds, pageSize, offset)
     .all()
   return okPage(c, ((res.results || []) as any[]).map(serializeAdminPost), page, pageSize, total)
